@@ -1,0 +1,893 @@
+# API 契约
+
+> 阶段：Phase 1
+> 适用：Java REST API、Java ↔ Python 内部接口、RabbitMQ 异步事件
+> 状态：待确认
+
+## 1. 通用约定
+
+### 1.1 基础信息
+
+| 项目 | 约定 |
+| --- | --- |
+| Java REST 前缀 | `/api/v1` |
+| Java 内部 API 前缀 | `/internal/v1`（仅容器网络内可达） |
+| Python API 前缀 | `/api/v1` |
+| 传输 | HTTPS（生产）/ HTTP（本地） |
+| 编码 | UTF-8 |
+| JSON 字段 | `camelCase` |
+| 时间格式 | `yyyy-MM-dd HH:mm:ss`，时区 `Asia/Shanghai` |
+| 文件上传 | `multipart/form-data` |
+| 接口文档 | Springdoc OpenAPI，路径 `/swagger-ui.html`（仅本地开启） |
+
+### 1.2 请求头
+
+| 请求头 | 必填 | 说明 |
+| --- | --- | --- |
+| `Authorization` | 是（登录除外） | `Bearer {accessToken}` |
+| `X-Trace-Id` | 否 | 客户端链路 ID；为空时服务端生成 |
+| `X-Internal-Token` | 内部 API 必填 | 服务间共享令牌 |
+| `X-Actor-User-Id` | 内部 API 必填 | 代表执行的操作人 ID，由 Java 重新鉴权 |
+
+### 1.3 统一响应
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {},
+  "traceId": "b1f0c7d2e9a34f5c",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+- `code = 0` 表示成功；非 0 为业务错误码。
+- HTTP 状态码与业务码同时表达结果：成功 200/201，参数错误 400，未认证 401，无权限 403，不存在 404，冲突 409，限流 429，依赖不可用 503，内部错误 500。
+- 生产环境不返回堆栈、SQL、内部地址。
+
+### 1.4 分页
+
+请求参数：
+
+| 参数 | 类型 | 默认 | 约束 |
+| --- | --- | --- | --- |
+| `pageNum` | int | 1 | ≥ 1 |
+| `pageSize` | int | 20 | 1–100 |
+
+响应 `data`：
+
+```json
+{
+  "list": [],
+  "total": 0,
+  "pageNum": 1,
+  "pageSize": 20
+}
+```
+
+### 1.5 幂等
+
+- `POST /api/v1/tickets` 支持可选请求头 `Idempotency-Key`（UUID）。服务端以 `northstar:idem:ticket:{userId}:{key}` 缓存 5 分钟，重复提交返回首次结果。
+- MQ 消费幂等由 `sys_mq_consume_log` 保证，不依赖 HTTP 幂等键。
+
+### 1.6 鉴权与权限
+
+- 除 `POST /auth/login`、`POST /auth/refresh`、健康检查外，所有接口需要 JWT。
+- 接口权限在方法上声明需要的权限码；数据范围在 Service 层拼装。
+- 前端不传身份信息；服务端从令牌解析用户 ID。
+
+## 2. 错误码
+
+| 业务码 | HTTP | 含义 | 处理建议 |
+| --- | --- | --- | --- |
+| 0 | 200/201 | 成功 | — |
+| 40001 | 400 | 参数校验失败 | 返回字段级错误 |
+| 40101 | 401 | 未登录或令牌无效 | 跳转登录 |
+| 40102 | 401 | 令牌已过期 | 尝试刷新后重试 |
+| 40301 | 403 | 无操作权限 | 提示无权限 |
+| 40302 | 403 | 超出数据权限范围 | 提示无权限 |
+| 40401 | 404 | 资源不存在 | 提示并返回列表 |
+| 40501 | 405 | 请求方法不支持 | 前端修正 |
+| 40901 | 409 | 状态冲突（非法流转/乐观锁失败） | 刷新后重试 |
+| 40902 | 409 | 唯一约束冲突 | 提示已存在 |
+| 42201 | 422 | 业务规则不满足 | 展示具体原因 |
+| 42901 | 429 | 请求过于频繁 | 提示稍后再试 |
+| 50000 | 500 | 系统内部错误 | 提示并上报 traceId |
+| 50301 | 503 | AI/Agent 服务不可用 | 降级提示，不影响工单主流程 |
+| 50302 | 503 | 其他依赖服务不可用 | 提示稍后再试 |
+
+参数校验失败示例：
+
+```json
+{
+  "code": 40001,
+  "message": "参数校验失败",
+  "data": {
+    "title": "标题长度需在 10-200 之间"
+  },
+  "traceId": "b1f0c7d2e9a34f5c",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+## 3. 认证
+
+### 3.1 登录
+
+`POST /api/v1/auth/login`
+
+```json
+{
+  "username": "admin",
+  "password": "********"
+}
+```
+
+响应：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "accessToken": "eyJhbGciOi...",
+    "refreshToken": "eyJhbGciOi...",
+    "expiresIn": 1800,
+    "user": {
+      "id": 1,
+      "username": "admin",
+      "realName": "林知远",
+      "avatarUrl": null,
+      "departmentId": 1,
+      "departmentName": "信息技术部",
+      "roles": [{ "code": "ADMIN", "name": "系统管理员" }]
+    }
+  },
+  "traceId": "b1f0c7d2e9a34f5c",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+规则：账号不存在与密码错误返回同一提示；连续失败 5 次/分钟按 IP 限流；禁用账号返回 `42201`。
+
+### 3.2 刷新令牌
+
+`POST /api/v1/auth/refresh`
+
+```json
+{ "refreshToken": "eyJhbGciOi..." }
+```
+
+响应同登录（不返回用户信息可省略 `user`）。刷新令牌一次性轮换：旧 `jti` 立即失效。
+
+### 3.3 注销
+
+`POST /api/v1/auth/logout`，请求体 `{ "refreshToken": "..." }`。服务端删除刷新令牌并把当前访问令牌 `jti` 放入黑名单（TTL 为剩余有效期）。
+
+### 3.4 当前用户
+
+`GET /api/v1/auth/me`
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "id": 2,
+    "username": "zhouqm",
+    "realName": "周启明",
+    "avatarUrl": null,
+    "department": { "id": 1, "name": "信息技术部" },
+    "roles": [{ "code": "ENGINEER", "name": "IT 服务工程师" }],
+    "permissions": ["ticket:read", "ticket:read:pool", "ticket:assign", "..."],
+    "dataScope": "SELF"
+  },
+  "traceId": "...",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+### 3.5 修改密码
+
+`PUT /api/v1/auth/password`
+
+```json
+{ "oldPassword": "********", "newPassword": "********" }
+```
+
+修改成功后该用户所有刷新令牌失效。
+
+## 4. 组织与权限
+
+### 4.1 用户
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/system/users` | `system:user:manage` | 分页查询，支持 `keyword`、`departmentId`、`status`、`roleId` |
+| POST | `/system/users` | `system:user:manage` | 创建用户 |
+| GET | `/system/users/{id}` | `system:user:manage` | 详情（含角色） |
+| PUT | `/system/users/{id}` | `system:user:manage` | 修改姓名、邮箱、手机、部门、职位 |
+| PUT | `/system/users/{id}/status` | `system:user:manage` | 启用/禁用 |
+| PUT | `/system/users/{id}/roles` | `system:user:manage` | 覆盖式设置角色 |
+| POST | `/system/users/{id}/reset-password` | `system:user:manage` | 重置密码，返回一次性初始密码 |
+| DELETE | `/system/users/{id}` | `system:user:manage` | 逻辑删除；禁止删除自己与最后一名管理员 |
+
+创建请求：
+
+```json
+{
+  "username": "zhouqm",
+  "realName": "周启明",
+  "password": "********",
+  "email": "zhouqm@example.com",
+  "phone": "13800000000",
+  "departmentId": 1,
+  "jobTitle": "IT 服务工程师",
+  "roleIds": [2]
+}
+```
+
+规则：用户名唯一；密码 8–32 位且包含字母与数字；邮箱为空时存 NULL。
+
+### 4.2 部门
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/system/departments/tree` | 登录即可 | 部门树 |
+| POST | `/system/departments` | `system:department:manage` | 创建 |
+| PUT | `/system/departments/{id}` | `system:department:manage` | 修改名称、排序、负责人 |
+| DELETE | `/system/departments/{id}` | `system:department:manage` | 逻辑删除；有子部门或用户时返回 `42201` |
+
+### 4.3 角色与权限
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/system/roles` | `system:role:manage` | 分页/全量角色 |
+| POST | `/system/roles` | `system:role:manage` | 创建角色 |
+| PUT | `/system/roles/{id}` | `system:role:manage` | 修改名称、描述、数据范围 |
+| DELETE | `/system/roles/{id}` | `system:role:manage` | 内置角色不可删除；有用户关联时拒绝 |
+| GET | `/system/roles/{id}` | `system:role:manage` | 详情含权限 ID |
+| PUT | `/system/roles/{id}/permissions` | `system:role:manage` | 覆盖式设置权限 |
+| GET | `/system/permissions/tree` | `system:permission:read` | 权限树 |
+
+角色变更后，服务端在事务提交后删除受影响用户的权限缓存。
+
+### 4.4 系统配置与审计
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/system/configs` | `system:config:manage` | 配置列表 |
+| PUT | `/system/configs` | `system:config:manage` | 批量更新 |
+| GET | `/system/audit-logs` | `system:audit:read` | 分页查询，支持操作人、动作、资源、时间范围 |
+
+批量更新请求：
+
+```json
+{
+  "items": [
+    { "configKey": "ai.auto_triage.enabled", "configValue": "true", "valueType": "BOOLEAN" },
+    { "configKey": "ticket.default_priority", "configValue": "MEDIUM", "valueType": "STRING" }
+  ]
+}
+```
+
+## 5. 工单
+
+### 5.1 创建工单
+
+`POST /api/v1/tickets`，权限 `ticket:create`。
+
+```json
+{
+  "title": "研发环境无法连接内部 Git 服务",
+  "description": "浏览器访问代码仓库地址时连接超时，已切换网络并重新登录，问题仍然存在。",
+  "type": "INCIDENT",
+  "priority": "HIGH"
+}
+```
+
+响应 `201`：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "id": 1001,
+    "ticketNo": "INC-202612-0001",
+    "status": "PENDING_ASSIGN",
+    "priority": "HIGH",
+    "createdAt": "2026-12-05 10:42:11"
+  },
+  "traceId": "...",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+规则：
+
+- `type`、`priority` 必须是枚举值；缺省优先级取系统配置。
+- 申请人、部门由服务端从当前用户注入，忽略请求体中的同名字段。
+- 附件需在工单创建后单独上传。
+
+### 5.2 工单列表
+
+`GET /api/v1/tickets`，权限 `ticket:read`，自动叠加数据范围。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `keyword` | string | 工单号或标题模糊匹配 |
+| `status` | string | 单个状态 |
+| `type` | string | 工单类型 |
+| `priority` | string | 优先级 |
+| `assigneeId` | long | 处理人（管理端） |
+| `applicantId` | long | 申请人（管理端筛选，不代表身份） |
+| `departmentId` | long | 部门 |
+| `slaStatus` | string | `NORMAL` / `AT_RISK` / `BREACHED` |
+| `createdFrom` / `createdTo` | datetime | 创建时间范围 |
+| `pageNum` / `pageSize` | int | 分页 |
+| `sortBy` | string | `createdAt` / `priority` / `updatedAt`，默认 `createdAt` |
+| `sortOrder` | string | `asc` / `desc`，默认 `desc` |
+
+列表项：
+
+```json
+{
+  "id": 1001,
+  "ticketNo": "INC-202612-0001",
+  "title": "研发环境无法连接内部 Git 服务",
+  "type": "INCIDENT",
+  "priority": "HIGH",
+  "status": "PROCESSING",
+  "applicantName": "陈思远",
+  "assigneeName": "周启明",
+  "departmentName": "研发中心",
+  "slaStatus": "AT_RISK",
+  "createdAt": "2026-12-05 10:42:11",
+  "updatedAt": "2026-12-05 11:03:20"
+}
+```
+
+### 5.3 工单详情
+
+`GET /api/v1/tickets/{id}`，权限 `ticket:read` + 数据范围校验。
+
+```json
+{
+  "id": 1001,
+  "ticketNo": "INC-202612-0001",
+  "title": "研发环境无法连接内部 Git 服务",
+  "description": "...",
+  "type": "INCIDENT",
+  "priority": "HIGH",
+  "status": "PROCESSING",
+  "source": "WEB",
+  "issueCategory": "研发工具",
+  "applicant": { "id": 5, "name": "陈思远", "departmentId": 3, "departmentName": "研发中心" },
+  "assignee": { "id": 2, "name": "周启明" },
+  "firstResponseAt": "2026-12-05 10:50:00",
+  "firstResponseDueAt": "2026-12-05 11:42:11",
+  "resolvedAt": null,
+  "confirmedAt": null,
+  "closedAt": null,
+  "resolveDueAt": "2026-12-05 22:42:11",
+  "slaStatus": "AT_RISK",
+  "reopenCount": 0,
+  "attachments": [
+    { "id": 31, "fileName": "error.png", "fileSize": 20480, "contentType": "image/png" }
+  ],
+  "allowedActions": ["RESOLVE", "COMMENT", "UPLOAD_ATTACHMENT", "AI_ANALYZE"],
+  "version": 2,
+  "createdAt": "2026-12-05 10:42:11",
+  "updatedAt": "2026-12-05 11:03:20"
+}
+```
+
+`allowedActions` 由服务端根据状态机、权限与归属计算，前端据此渲染按钮；前端不得自行推断。
+
+取值：`ASSIGN`、`CLAIM`、`START`、`RESOLVE`、`CONFIRM`、`REOPEN`、`REJECT`、`CLOSE`、`CANCEL`、`EDIT`、`COMMENT`、`UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT`。
+
+### 5.4 编辑工单
+
+`PUT /api/v1/tickets/{id}`，权限 `ticket:update`（申请人）或 `ticket:priority:update`（工程师）。
+
+```json
+{
+  "title": "研发环境无法连接内部 Git 服务",
+  "description": "补充：已确认 VPN 正常。",
+  "type": "INCIDENT",
+  "priority": "URGENT"
+}
+```
+
+规则：申请人仅可在 `PENDING_ASSIGN`、`REJECTED` 修改标题/描述/类型；工程师只能修改优先级与问题分类；每次修改写历史。
+
+### 5.5 状态动作
+
+所有动作成功返回最新的工单详情（结构同 5.3）。请求体可选 `expectedVersion`：传入时与数据库版本比对，不一致直接返回 `40901`；不传时由服务端按数据库当前版本执行乐观锁，冲突同样返回 `40901`。
+
+| 方法 | 路径 | 权限 | 请求体 | 说明 |
+| --- | --- | --- | --- | --- |
+| POST | `/tickets/{id}/assign` | `ticket:assign` | `{ "assigneeId": 2, "remark": "转研发工具支持" }` | 分派/改派，目标状态待处理 |
+| POST | `/tickets/{id}/claim` | `ticket:read:pool` + `ticket:accept` | `{}` | 从待分派池领取 |
+| POST | `/tickets/{id}/start` | `ticket:accept` | `{}` | 受理，记录首次响应 |
+| POST | `/tickets/{id}/resolve` | `ticket:resolve` | `{ "solution": "已重置 DNS 配置并验证恢复。" }` | 提交解决方案 |
+| POST | `/tickets/{id}/confirm` | `ticket:confirm` | `{ "comment": "已恢复，谢谢" }` | 申请人确认解决 |
+| POST | `/tickets/{id}/reopen` | `ticket:reopen` | `{ "reason": "问题再次出现" }` | 退回到待分派 |
+| POST | `/tickets/{id}/reject` | `ticket:reject` | `{ "reason": "不属于 IT 支持范围" }` | 驳回 |
+| POST | `/tickets/{id}/close` | `ticket:close` | `{ "remark": "用户长期未响应，归档" }` | 关闭 |
+| POST | `/tickets/{id}/cancel` | `ticket:cancel` | `{ "reason": "已自行解决" }` | 申请人撤销 |
+
+非法流转返回 `40901`；无归属权限返回 `40302`；原因类字段为空返回 `40001`。
+
+不提供通用 `PATCH /tickets/{id}/status`，避免绕过状态机与守卫条件。
+
+### 5.6 评论
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/tickets/{id}/comments` | `ticket:read` | 分页；普通员工自动过滤内部评论 |
+| POST | `/tickets/{id}/comments` | `ticket:comment` | `{ "content": "…", "internal": false }`，内部评论需 `ticket:comment:internal` |
+| DELETE | `/tickets/comments/{commentId}` | 评论作者或 `ticket:close` | 逻辑删除，写历史 |
+
+### 5.7 操作历史
+
+`GET /api/v1/tickets/{id}/history?pageNum=1&pageSize=50`，按时间正序或倒序由 `sortOrder` 控制，默认正序。
+
+```json
+{
+  "id": 9001,
+  "action": "ASSIGN",
+  "fromStatus": "PENDING_ASSIGN",
+  "toStatus": "PENDING_PROCESS",
+  "operatorId": 1,
+  "operatorType": "USER",
+  "operatorName": "林知远",
+  "fromAssigneeId": null,
+  "toAssigneeId": 2,
+  "remark": "转研发工具支持",
+  "createdAt": "2026-12-05 10:45:00"
+}
+```
+
+### 5.8 附件
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/tickets/{id}/attachments` | `ticket:attachment` | multipart，字段名 `file`，单文件 ≤ 10MB |
+| GET | `/tickets/attachments/{attachmentId}/download` | `ticket:read` + 工单可见 | 流式下载 |
+| DELETE | `/tickets/attachments/{attachmentId}` | 上传者或 `ticket:close` | 逻辑删除 |
+
+### 5.9 AI 分析
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/tickets/{id}/ai/analyze` | `ticket:ai:analyze` | 提交异步分析，返回 `202 { "taskId": 501, "taskNo": "TASK-20261205-000001" }` |
+| GET | `/tickets/{id}/ai/suggestions` | `ticket:read` | 建议列表（分类、优先级、诊断） |
+| POST | `/tickets/{id}/ai/suggestions/{suggestionId}/adopt` | `ticket:ai:adopt` | 采纳建议，写入 `issueCategory` / `priority` 或处理记录 |
+
+建议对象：
+
+```json
+{
+  "id": 601,
+  "type": "CLASSIFY",
+  "content": {
+    "suggestedType": "INCIDENT",
+    "suggestedPriority": "HIGH",
+    "issueCategory": "研发工具",
+    "reason": "影响研发代码提交，涉及内部 Git 服务不可达"
+  },
+  "confidence": 0.87,
+  "adopted": false,
+  "createdAt": "2026-12-05 10:44:00"
+}
+```
+
+前端轮询 `GET /tickets/{id}/ai/suggestions`（2 秒一次，最多 30 秒）；也可由 `ticket.created` 异步预生成。采纳 `DIAGNOSIS` 类型建议时，服务端写入一条内部评论（`type = COMMENT`、`internal = true`），不直接修改工单描述。
+
+### 5.10 可选处理人
+
+`GET /api/v1/tickets/assignees`，权限 `ticket:assign`。返回启用且拥有 `ENGINEER` 角色的用户，按当前未关闭工单数升序，供分派下拉使用。
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "list": [
+      { "id": 2, "name": "周启明", "departmentName": "信息技术部", "activeTicketCount": 3 }
+    ]
+  },
+  "traceId": "...",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+不返回邮箱、手机号等敏感字段。
+
+## 6. 知识库
+
+### 6.1 文档
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/knowledge/documents` | `knowledge:document:manage` | multipart：`file`、`title`、`categoryId` |
+| GET | `/knowledge/documents` | `knowledge:read` | 分页，支持 `keyword`、`categoryId`、`parseStatus`、`enabled` |
+| GET | `/knowledge/documents/{id}` | `knowledge:read` | 详情 |
+| PUT | `/knowledge/documents/{id}` | `knowledge:document:manage` | 修改标题、分类 |
+| DELETE | `/knowledge/documents/{id}` | `knowledge:document:manage` | 逻辑删除并清理向量 |
+| PUT | `/knowledge/documents/{id}/enabled` | `knowledge:document:manage` | `{ "enabled": false }` |
+| POST | `/knowledge/documents/{id}/reparse` | `knowledge:document:manage` | 重新解析，版本 +1 |
+
+上传响应 `202`：
+
+```json
+{ "code": 0, "message": "success", "data": { "id": 21, "parseStatus": "UPLOADED" } }
+```
+
+文档详情包含 `chunkCount`、`parseStatus`、`parseError`、`parsedAt`、`enabled`，不返回切片正文。
+
+### 6.2 分类
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/knowledge/categories/tree` | `knowledge:read` |
+| POST | `/knowledge/categories` | `knowledge:category:manage` |
+| PUT | `/knowledge/categories/{id}` | `knowledge:category:manage` |
+| DELETE | `/knowledge/categories/{id}` | `knowledge:category:manage` |
+
+### 6.3 检索调试
+
+`POST /api/v1/knowledge/search`，权限 `knowledge:search`。
+
+```json
+{ "query": "VPN 连接不上", "topK": 5, "categoryIds": [2], "scoreThreshold": 0.3 }
+```
+
+响应：
+
+```json
+{
+  "list": [
+    {
+      "documentId": 21,
+      "documentTitle": "企业 VPN 使用与故障排查",
+      "chunkIndex": 3,
+      "score": 0.82,
+      "snippet": "检查客户端版本与账号状态……"
+    }
+  ]
+}
+```
+
+## 7. AI 会话
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/ai/conversations` | `ai:chat` | 创建会话 `{ "title": null, "mode": "AUTO" }` |
+| GET | `/ai/conversations` | `ai:conversation:read` | 本人会话列表 |
+| GET | `/ai/conversations/{id}` | `ai:conversation:read` | 会话详情 |
+| GET | `/ai/conversations/{id}/messages` | `ai:conversation:read` | 分页，`beforeId` 向前翻页 |
+| POST | `/ai/conversations/{id}/messages` | `ai:chat` | 发送消息并同步返回回答 |
+| DELETE | `/ai/conversations/{id}` | `ai:chat` | 逻辑删除 |
+
+发送消息请求：
+
+```json
+{ "content": "公司 VPN 连接不上，应该怎么处理？", "ticketId": null }
+```
+
+响应：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "userMessageId": 3001,
+    "assistantMessageId": 3002,
+    "content": "根据《企业 VPN 使用与故障排查》，建议先确认……",
+    "citations": [
+      { "documentId": 21, "documentTitle": "企业 VPN 使用与故障排查", "chunkIndex": 3, "score": 0.82 }
+    ],
+    "modelName": "deepseek-flash",
+    "latencyMs": 2350,
+    "runNo": "RUN-20261205-000001",
+    "degraded": false
+  },
+  "traceId": "...",
+  "timestamp": "2026-12-05 10:42:11"
+}
+```
+
+规则：
+
+- 会话归属校验；操作他人会话返回 `40302`。
+- AI 服务不可用时返回 `50301`，不写入 assistant 消息。
+- `degraded = true` 表示使用了降级回复（无知识命中或模型失败），前端需明确提示。
+- 回答中的“建议”不得表述为已执行操作。
+
+## 8. Agent 工作流
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/agent/workflows` | `agent:workflow:read` | 工作流列表 |
+| GET | `/agent/workflows/{id}` | `agent:workflow:read` | 详情（含图结构与版本） |
+| POST | `/agent/workflows` | `agent:workflow:manage` | 创建（首版仅支持内置模板） |
+| PUT | `/agent/workflows/{id}` | `agent:workflow:manage` | 修改名称、超时、重试 |
+| PUT | `/agent/workflows/{id}/status` | `agent:workflow:manage` | `{ "status": "PUBLISHED" }` |
+| POST | `/agent/workflows/{id}/run` | `agent:run:execute` | 触发运行，返回 `202 { "runNo": "..." }` |
+| GET | `/agent/runs` | `agent:workflow:read` | 运行记录分页，支持工作流、状态、业务 ID、时间 |
+| GET | `/agent/runs/{runNo}` | `agent:workflow:read` | 运行详情 |
+| GET | `/agent/runs/{runNo}/steps` | `agent:workflow:read` | 节点列表，按 `seq` 升序 |
+
+运行详情包含输入输出摘要、状态、耗时、`traceId`、错误摘要；节点记录包含节点类型、耗时、token 用量。敏感内容（完整提示词、密钥）不返回。
+
+## 9. 通知
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/notifications?unreadOnly=false` | 本人通知分页 |
+| GET | `/notifications/unread-count` | 未读数 `{ "count": 3 }` |
+| POST | `/notifications/{id}/read` | 标记已读，非本人返回 `40302` |
+| POST | `/notifications/read-all` | 全部已读 |
+
+## 10. 工作台
+
+`GET /api/v1/dashboard/summary`，登录即可访问。服务端按当前用户权限返回可用字段，无权限的字段返回 `null` 或空数组，前端不做权限推断。
+
+```json
+{
+  "myOpenTickets": 3,
+  "myPendingConfirm": 1,
+  "poolTickets": null,
+  "assignedToMe": null,
+  "slaAtRisk": null,
+  "recentTickets": [
+    {
+      "id": 1001,
+      "ticketNo": "INC-202612-0001",
+      "title": "研发环境无法连接内部 Git 服务",
+      "status": "PROCESSING",
+      "priority": "HIGH",
+      "createdAt": "2026-12-05 10:42:11"
+    }
+  ],
+  "global": null
+}
+```
+
+| 字段 | 说明 | 所需权限 |
+| --- | --- | --- |
+| `myOpenTickets` | 本人申请且未关闭/未撤销的工单数 | 登录 |
+| `myPendingConfirm` | 本人申请且待确认的工单数 | 登录 |
+| `poolTickets` | 待分派池数量 | `ticket:read:pool` |
+| `assignedToMe` | 本人待处理与处理中的工单数 | `ticket:accept` |
+| `slaAtRisk` | 可见范围内临期或已超时的工单数 | `analytics:view` 或 `ticket:assign` |
+| `recentTickets` | 最近 5 条可见工单 | 登录 |
+| `global` | 全局概览，结构同 `/analytics/overview` | `analytics:view` |
+
+所有数值来自实时聚合，无数据时返回 0，不使用演示数据填充。
+
+## 11. 服务分析
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/analytics/overview?range=7d` | `analytics:view` | 概览指标 |
+| GET | `/analytics/tickets/trend?range=30d&granularity=day` | `analytics:view` | 趋势 |
+| GET | `/analytics/tickets/distribution?dimension=status&range=30d` | `analytics:view` | 分布：`status`/`type`/`priority`/`department` |
+| GET | `/analytics/sla?range=30d` | `analytics:view` | SLA 达成与超时 |
+| GET | `/analytics/ai?range=30d` | `analytics:view` | AI 建议、采纳率、工作流成功率 |
+
+`range` 取值 `7d`、`30d`、`90d`，最大 90 天。数据为真实聚合；无数据时返回 0 或空数组，`slaRate` 允许为 `null`。
+
+概览响应示例：
+
+```json
+{
+  "totalTickets": 128,
+  "openTickets": 24,
+  "avgFirstResponseMinutes": 18.5,
+  "avgResolveHours": 3.6,
+  "slaRate": 0.964,
+  "slaBreachedCount": 5,
+  "aiSuggestionCount": 76,
+  "aiAdoptionRate": 0.736
+}
+```
+
+## 12. 内部 API（Python → Java）
+
+前缀 `/internal/v1`，必须携带 `X-Internal-Token` 与 `X-Actor-User-Id`；不对外网暴露。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/internal/v1/health` | 内部健康检查 |
+| GET | `/internal/v1/tickets/{ticketId}` | 按操作人权限返回工单摘要与描述 |
+| GET | `/internal/v1/tickets/{ticketId}/history?limit=20` | 最近历史 |
+| GET | `/internal/v1/tickets/{ticketId}/comments?includeInternal=false` | 评论摘要 |
+| GET | `/internal/v1/users/{userId}/brief` | 姓名、部门、角色编码（不含联系方式） |
+| POST | `/internal/v1/knowledge/documents/{documentId}/parse-result` | Python 回写解析结果 |
+| POST | `/internal/v1/agent/runs` | Python 回写工作流运行与节点记录 |
+
+权限规则：内部 API 不代表“超级权限”。Java 按 `X-Actor-User-Id` 重新加载权限与数据范围，越权返回 `40302`；`X-Internal-Token` 错误返回 `40101`。
+
+工单摘要响应示例：
+
+```json
+{
+  "id": 1001,
+  "ticketNo": "INC-202612-0001",
+  "title": "研发环境无法连接内部 Git 服务",
+  "description": "...",
+  "type": "INCIDENT",
+  "priority": "HIGH",
+  "status": "PROCESSING",
+  "applicantName": "陈思远",
+  "assigneeName": "周启明",
+  "createdAt": "2026-12-05 10:42:11"
+}
+```
+
+解析结果回写：
+
+```json
+{
+  "documentId": 21,
+  "version": 1,
+  "status": "PARSED",
+  "chunkCount": 18,
+  "parseError": null
+}
+```
+
+工作流运行回写：
+
+```json
+{
+  "runNo": "RUN-20261205-000001",
+  "workflowCode": "it_triage",
+  "workflowVersion": 1,
+  "status": "SUCCESS",
+  "traceId": "b1f0c7d2e9a34f5c",
+  "input": { "question": "VPN 连接不上" },
+  "output": { "answer": "...", "citations": [] },
+  "startedAt": "2026-12-05 10:42:11",
+  "finishedAt": "2026-12-05 10:42:14",
+  "durationMs": 3100,
+  "steps": [
+    { "nodeName": "intent", "nodeType": "LLM", "seq": 1, "status": "SUCCESS", "durationMs": 800, "tokenUsage": 320 }
+  ]
+}
+```
+
+## 13. Python 服务 API（Java → Python）
+
+前缀 `/api/v1`。所有请求携带 `X-Trace-Id`；Python 不需理解 JWT。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 健康状态：`ok` / `degraded`，含 Qdrant 与模型配置状态 |
+| POST | `/documents/index` | multipart：`file`、`metadata`（JSON 字符串） |
+| POST | `/documents/{documentId}/metadata` | `{ "enabled": true }` 同步 Qdrant payload |
+| DELETE | `/documents/{documentId}?version=1` | 删除指定版本向量 |
+| POST | `/rag/search` | `{ "query": "...", "topK": 5, "categoryIds": [], "scoreThreshold": 0.3 }` |
+| POST | `/triage` | `{ "ticketId": 1001, "title": "...", "description": "...", "type": "INCIDENT" }` |
+| POST | `/chat` | `{ "conversationId": 1, "messages": [], "userContext": {}, "ticketId": null, "traceId": "..." }` |
+| POST | `/agent/runs` | `{ "workflowCode": "it_triage", "input": {}, "userContext": {}, "traceId": "...", "callbackUrl": "..." }` |
+
+`metadata` 字段：
+
+```json
+{
+  "documentId": 21,
+  "title": "企业 VPN 使用与故障排查",
+  "docType": "PDF",
+  "categoryId": 2,
+  "version": 1,
+  "callbackUrl": "http://backend-java:8080/internal/v1/knowledge/documents/21/parse-result"
+}
+```
+
+检索响应：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "chunks": [
+      { "documentId": 21, "documentTitle": "企业 VPN 使用与故障排查", "chunkIndex": 3, "score": 0.82, "content": "……" }
+    ]
+  },
+  "traceId": "..."
+}
+```
+
+Triage 响应：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "suggestedType": "INCIDENT",
+    "suggestedPriority": "HIGH",
+    "issueCategory": "研发工具",
+    "confidence": 0.87,
+    "reason": "影响代码提交，涉及内部服务不可达",
+    "modelName": "deepseek-flash",
+    "latencyMs": 1200,
+    "degraded": false
+  },
+  "traceId": "..."
+}
+```
+
+约定：
+
+- Python 统一响应 `{code, message, data, traceId}`；`code = 0` 成功。
+- 模型 Key 缺失时 `/health` 返回 `degraded`，`/chat` 返回可读的降级回复，不返回 500。
+- `/documents/index` 成功返回 `202`，实际结果通过 Java 内部回调写入。
+
+## 14. 异步事件
+
+### 13.1 信封
+
+```json
+{
+  "messageId": "8c1f0b9e-3a4d-4c2b-9f1e-2d7a6b5c4e3f",
+  "eventType": "ticket.created",
+  "eventVersion": 1,
+  "occurredAt": "2026-12-05T10:42:11+08:00",
+  "traceId": "b1f0c7d2e9a34f5c",
+  "producer": "backend-java",
+  "payload": {}
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| messageId | string | 是 | 全局唯一，消费幂等键 |
+| eventType | string | 是 | 事件类型，同时作为 routing key |
+| eventVersion | int | 是 | 事件版本，结构变更时递增 |
+| occurredAt | string | 是 | ISO-8601 带时区 |
+| traceId | string | 是 | 链路 ID |
+| producer | string | 是 | 生产方标识 |
+| payload | object | 是 | 业务负载 |
+
+### 13.2 事件清单
+
+| eventType | 触发时机 | payload 关键字段 |
+| --- | --- | --- |
+| `ticket.created` | 工单创建事务提交后 | ticketId、ticketNo、title、description、type、priority、applicantId、departmentId、createdAt |
+| `ticket.assigned` | 分派成功 | ticketId、ticketNo、fromAssigneeId、toAssigneeId、operatorId、remark |
+| `ticket.status.changed` | 状态流转成功 | ticketId、ticketNo、fromStatus、toStatus、action、operatorId、operatorType、remark |
+| `knowledge.document.uploaded` | 文档上传成功 | documentId、title、docType、categoryId、version、uploadedBy |
+| `knowledge.document.deleted` | 文档删除或重新解析 | documentId、version、reason |
+
+### 13.3 消费约定
+
+- 消费组命名：`northstar-{模块}-{用途}`，写入 `sys_mq_consume_log.consumer_group`。
+- 消息处理必须幂等，重复消息不能产生重复通知或重复 AI 建议。
+- 失败重试 3 次后进入死信；死信保留原消息体，管理端可查看。
+- 事件结构变更必须递增 `eventVersion`，消费端兼容旧版本至少一个迭代。
+
+## 15. SSE 流式问答（Phase 4）
+
+`POST /api/v1/ai/conversations/{id}/messages/stream`，`Accept: text/event-stream`。
+
+| event | data | 说明 |
+| --- | --- | --- |
+| `message` | `{ "delta": "根据" }` | 增量文本 |
+| `citation` | `{ "documentId": 21, "documentTitle": "...", "chunkIndex": 3 }` | 引用 |
+| `done` | `{ "assistantMessageId": 3002, "runNo": "..." }` | 完成 |
+| `error` | `{ "code": 50301, "message": "AI 服务暂不可用" }` | 错误，必须随后发送 `done` 并关闭连接 |
+
+实现约束：异常必须先发送 `error` 事件再结束；客户端断开时服务端中断上游调用并记录日志；不得只关闭连接不发事件。
+
+## 16. 版本与兼容
+
+- URL 主版本 `/api/v1`，破坏性变更升级到 `/api/v2`。
+- 新增响应字段视为兼容；删除字段、改变语义、收紧校验视为破坏性变更。
+- 枚举新增值时，前端必须能展示未知值而不是渲染空白。
+- OpenAPI 文档与实现同步更新，接口变更需在同一提交中修改本文档。

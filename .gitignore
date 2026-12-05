@@ -1,0 +1,39 @@
+# 本地环境变量（真实 .env 禁止提交）
+.env
+.env.local
+*.local.env
+
+# Java / Maven
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node / 前端
+node_modules/
+dist/
+.vite/
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 运行时数据与临时文件
+.screenshots/
+.tmp/
+logs/
+*.log
+uploads/
+
+# IDE / 系统
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
