@@ -541,7 +541,7 @@ flowchart LR
 flowchart TB
     Browser["浏览器"] -->|5173 / 80| FE["frontend"]
     FE -->|8080| BE["backend-java"]
-    BE --> DB[("mysql:3306")]
+    BE --> DB[("mysql:3307→3306")]
     BE --> RD[("redis:6379")]
     BE --> MQ[["rabbitmq:5672"]]
     BE --> PY["agent-python:8000"]
@@ -555,7 +555,7 @@ flowchart TB
 | frontend | 5173（开发）/ 80（构建） | 5173 / 80 | 仅此端口面向用户 |
 | backend-java | 8080 | 8080 | REST API |
 | agent-python | 8000 | 8000 | 仅供 Java 调用 |
-| mysql | 3306 | 3306 | 持久化 volume |
+| mysql | 3307 | 3306 | 持久化 volume；宿主 3306 易被本机已有 MySQL 占用 |
 | redis | 6379 | 6379 | 持久化 volume |
 | rabbitmq | 5672 / 15672 | 5672 / 15672 | 管理界面仅本地 |
 | qdrant | 6333 / 6334 | 6333 / 6334 | 持久化 volume |

@@ -10,7 +10,7 @@ spring:
   jackson:
     time-zone: Asia/Shanghai
   datasource:
-    url: "${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/northstar_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}"
+    url: "${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3307/northstar_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}"
     username: ${SPRING_DATASOURCE_USERNAME:northstar}
     password: ${SPRING_DATASOURCE_PASSWORD:change-me}
     driver-class-name: com.mysql.cj.jdbc.Driver

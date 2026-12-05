@@ -13,13 +13,15 @@
 | Java | `mvn test` 3 个用例通过（统一响应、traceId、健康接口切片测试）；可执行 jar 构建成功 |
 | Python | `pytest` 4 个用例通过；uvicorn 启动后 `GET /health` 返回 200 并回传 `X-Trace-Id` |
 | 前端 | `vue-tsc` 类型检查与 `vite build` 通过 |
-| Compose | `docker compose config` 解析通过（容器未启动） |
+| Compose | `docker compose config` 解析通过；四个容器实际启动，MySQL / Redis / RabbitMQ healthcheck 通过，Qdrant `/readyz` 返回 200 |
+| MySQL / Flyway | 本机 Docker（MySQL 8.0.46）启动 Java 应用后 Flyway 自动执行 V1，24 张业务表与 `flyway_schema_history` 创建成功；二次启动输出 `Schema northstar_it is up to date. No migration necessary.`；表字符集 `utf8mb4_0900_ai_ci`、`+08:00` 时区与 DDL 一致 |
+| 依赖连通性 | `actuator/health` 返回 UP：db（MySQL 8.0）、redis（7.4.12）、rabbit（4.3.5）；`/api/v1/health` 返回统一 `Result` 与 `X-Trace-Id` |
 
 尚未验证（受环境限制，不能算已完成）：
 
-- MySQL 8.4 容器未启动，Flyway 迁移与 24 张表 DDL **未在真实 MySQL 执行**。
-- Java 应用依赖数据库启动，Java ↔ MySQL ↔ 前端的端到端链路未跑通。
-- Redis / RabbitMQ / Qdrant 连通性未验证。
+- MySQL 8.4.13 未实际运行：Docker Hub 直连超时，本次改用本机已有 `mysql:8.0` 完成验证，Compose 默认镜像仍锁定 8.4.13。
+- Java ↔ 前端端到端链路未跑通（前端未与后端联合启动做浏览器联调）。
+- Redis / RabbitMQ 只验证了连接与健康检查，MQ 拓扑、消息幂等、缓存逻辑属 Phase 3。
 - `页面原型/northstar_it_prototype.html` 仍是交互原型，其中的数据、统计值与 AI 回复均为演示内容。
 
 ## 文档
@@ -71,6 +73,8 @@ Northstar/
 ```powershell
 # 0. 准备配置
 Copy-Item .env.example .env
+# 若 Docker Hub 不可达，可在 .env 中通过 MYSQL_IMAGE / REDIS_IMAGE /
+# RABBITMQ_IMAGE / QDRANT_IMAGE 指向本机已有镜像（本次验证使用 mysql:8.0 等本地镜像）
 
 # 1. 基础设施（MySQL / Redis / RabbitMQ / Qdrant）
 docker compose up -d
@@ -97,11 +101,11 @@ npm run dev
 # http://localhost:5173 ，/api 由 Vite 代理到 http://localhost:8080
 ```
 
-注意：本机 3306 已被本地 MySQL 9.5 占用。启动 Compose 前需先停掉该服务，或在 `.env` 中把 `MYSQL_PORT` 改为 3307 并同步修改 `SPRING_DATASOURCE_URL`。
+注意：本机 3306 已被本地 MySQL 9.5 占用，因此 Compose 的 MySQL 宿主端口默认映射为 **3307**（容器内仍是 3306）。`SPRING_DATASOURCE_URL` 默认也指向 `localhost:3307`，无需额外修改。
 
 ## 已知遗留
 
-- DDL 与 Flyway 迁移未在真实 MySQL 执行（Docker 未启动），Phase 2 收尾需要补一次真机验证。
+- MySQL 8.4.13 尚未真机验证（Docker Hub 不可达），当前 DDL 已在 MySQL 8.0.46 执行通过；网络恢复后建议用默认镜像再跑一次 Flyway。
 - Element Plus 当前为全量引入，首屏 JS 约 1.0 MB，Phase 5 改为按需引入。
 - 未引入 Spotless / ArchUnit（ADR-0002 P7 选择 Phase 3 视情况再定）。
 - 前端 Dockerfile 与 Compose 应用服务在 Phase 6 补充。

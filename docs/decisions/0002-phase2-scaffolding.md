@@ -17,7 +17,7 @@ ADR-0001 已确认六大决策（JDK 17、8 状态机、逻辑外键、AI 只读
 | 编号 | 决策点 | 选定 |
 | --- | --- | --- |
 | P1 | 实施顺序与提交节奏 | **A**：串行六步，每步一次提交并推送，跑通再进下一步 |
-| P2 | Docker 不可用时 DDL 验证 | **A**：先交付并如实标注“未在真实 MySQL 执行”，Docker 可用后补验证 |
+| P2 | Docker 不可用时 DDL 验证 | **A**：先交付并如实标注“未在真实 MySQL 执行”，Docker 可用后补验证（2026-12-05 已用本机 MySQL 8.0.46 补做，见第 5 节） |
 | P3 | DDL 单一来源 | **A**：转 Flyway V1 后删除 `deploy/mysql/init/01-schema.sql` |
 | P4 | 基础设施接入深度 | **A**：容器 + healthcheck + 应用侧连接配置；MQ 拓扑、缓存逻辑、种子数据留 Phase 3 |
 | P5 | Python 依赖管理 | **A**：`pyproject.toml` + pip + venv |
@@ -91,7 +91,7 @@ ADR-0001 已确认六大决策（JDK 17、8 状态机、逻辑外键、AI 只读
 | Spring Boot / MyBatis-Plus | 3.5.x 最新 patch / `mybatis-plus-spring-boot3-starter` 3.5.x，版本写入 `pom.xml` | `architecture.md` §3 |
 | 数据库迁移 | Flyway + `flyway-mysql`，脚本名 `V{n}__{描述}.sql`，已执行脚本不可修改 | ADR-0001 D12 |
 | 主键 | `BIGINT AUTO_INCREMENT`（与全局规范一致，DDL 现状） | `01-schema.sql` |
-| 端口 | 按 `.env.example`：前端 5173、Java 8080、Python 8000、MySQL 3306、Redis 6379、RabbitMQ 5672/15672、Qdrant 6333/6334 | `.env.example` |
+| 端口 | 按 `.env.example`：前端 5173、Java 8080、Python 8000、MySQL 3307（映射容器 3306）、Redis 6379、RabbitMQ 5672/15672、Qdrant 6333/6334 | `.env.example` |
 | Compose | 项目名 `northstar`，命名卷持久化 MySQL/Redis/RabbitMQ/Qdrant 数据 | `architecture.md` §14 |
 | 健康检查 | Java `actuator/health`、Python `/health`（模型 Key 缺失返回 `degraded`）、前端静态页 | `architecture.md` §6/§13 |
 | 前端工具链 | npm（本机 11.x）、Vite、TypeScript、Element Plus 2.x、Pinia、Router | `architecture.md` §3 |
@@ -118,3 +118,24 @@ Phase 2 实际锁定的具体版本（经 Docker Hub / Maven Central 查证存�
 - P3 影响 `deploy/` 目录形态与 README 链接。
 - P4 直接决定 Phase 2 的代码量边界，是本 ADR 中最影响工作量的一项。
 - P5/P6/P7 影响工程配置与 Compose 服务数量。
+
+## 5. 真机验证记录（2026-12-05 补充）
+
+Docker Desktop 可用后补做 P2-A 的验证。Docker Hub 直连超时，改用本机已有镜像，实际版本与锁定版本存在差异，记录如下：
+
+| 组件 | 实际验证镜像 | 与锁定版本差异 |
+| --- | --- | --- |
+| MySQL | `mysql:8.0`（8.0.46） | 锁定 8.4.13 未运行 |
+| Redis | `redis:7-alpine`（7.4.12） | 实际版本与 7.4.12 一致，tag 更宽 |
+| RabbitMQ | `rabbitmq:4.3.5-management-alpine`（4.3.5） | 锁定 4.3.8 未运行 |
+| Qdrant | `qdrant/qdrant:v1.20.2` | 与 v1.20.3 差一个补丁版本 |
+
+验证结果：
+
+- Flyway V1 首次执行成功（0.672s），创建 24 张业务表 + `flyway_schema_history`，`success = 1`。
+- 表排序规则均为 `utf8mb4_0900_ai_ci`，服务端时区 `+08:00`，中文表注释正确入库。
+- 二次启动输出 `Schema northstar_it is up to date. No migration necessary.`，未重复建表。
+- `actuator/health`：db / redis / rabbit 均 UP；Qdrant `/readyz` 返回 200，`all shards are ready`。
+- `/api/v1/health` 返回统一 `Result`，`X-Trace-Id` 正常透传。
+
+环境调整：MySQL 宿主端口由 3306 改为 **3307**（本机 3306 被本地 MySQL 服务占用），容器内仍为 3306。Compose 镜像支持 `MYSQL_IMAGE`、`REDIS_IMAGE`、`RABBITMQ_IMAGE`、`QDRANT_IMAGE` 覆盖，默认值仍为锁定版本，本地覆盖只写入不提交的 `.env`。

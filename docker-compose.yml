@@ -5,7 +5,7 @@ name: northstar
 
 services:
   mysql:
-    image: mysql:8.4.13
+    image: ${MYSQL_IMAGE:-mysql:8.4.13}
     container_name: northstar-mysql
     restart: unless-stopped
     environment:
@@ -20,7 +20,8 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+08:00
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      # 本机 3306 常被已有 MySQL 占用，宿主端口默认 3307
+      - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     networks:
@@ -33,7 +34,7 @@ services:
       start_period: 40s
 
   redis:
-    image: redis:7.4.12-alpine
+    image: ${REDIS_IMAGE:-redis:7.4.12-alpine}
     container_name: northstar-redis
     restart: unless-stopped
     environment:
@@ -54,7 +55,7 @@ services:
       start_period: 10s
 
   rabbitmq:
-    image: rabbitmq:4.3.8-management
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.3.8-management}
     container_name: northstar-rabbitmq
     restart: unless-stopped
     environment:
@@ -76,7 +77,7 @@ services:
       start_period: 30s
 
   qdrant:
-    image: qdrant/qdrant:v1.20.3
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.20.3}
     container_name: northstar-qdrant
     restart: unless-stopped
     environment:
