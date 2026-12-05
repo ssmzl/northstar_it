@@ -1,0 +1,17 @@
+:root {
+  /* 设计令牌沿用交互原型，组件内只通过 var() 引用 */
+  --brand: #246b59;
+  --brand-dark: #1e5548;
+  --brand-soft: #e8f2ee;
+  --bg: #f6f7f8;
+  --panel: #ffffff;
+  --ink: #20242b;
+  --muted: #77808c;
+  --line: #e7e9ec;
+  --soft: #f0f2f4;
+  --blue: #416b9a;
+  --amber: #a66a19;
+  --red: #b44d4d;
+  --radius: 10px;
+  --shadow: 0 12px 36px rgba(26, 34, 42, 0.12);
+}
