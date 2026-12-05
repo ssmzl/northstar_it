@@ -8,10 +8,8 @@
 - 默认分支：`main`。
 - 远程初始提交：`3925600 Initial commit`。
 - 远程已有文件：`LICENSE`（MIT License，Copyright (c) 2026 ssmzl）、`README.md`（仅一行 `# northstar_it`）。
-- 本地仓库：已执行 `git init -b main` 并绑定 origin；当前尚无本地提交，未推送。
-- 已执行 `git fetch origin main` 确认远程内容，未改动本地工作区。
-- 本地 `README.md` 已写入项目说明，与远程 README 不一致；本地首次提交后将与远程构成无关历史。
-- 首次同步或推送前先处理差异；禁止强制推送覆盖远程 `LICENSE`。如需合并无关历史，使用 `git pull origin main --allow-unrelated-histories` 并解决 README 冲突。
+- 本地仓库：已 `git init -b main` 并绑定 origin；`main` 已基于远程初始提交 `3925600` 线性提交并推送，工作区与远程同步。
+- 禁止强制推送覆盖远程 `LICENSE`；同步远程改动使用普通 `git pull --rebase`，无需再处理无关历史。
 
 ## 1. 项目目标
 
