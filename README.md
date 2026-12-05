@@ -19,7 +19,8 @@
 | [database-er.md](docs/database-er.md) | ER 图、24 张表字段、索引与唯一约束、删除策略 |
 | [api-contracts.md](docs/api-contracts.md) | REST API、内部 API、Python 契约、MQ 事件 schema、SSE |
 | [0001-architecture-baseline.md](docs/decisions/0001-architecture-baseline.md) | 技术决策记录（Accepted）与确认结论 |
-| [01-schema.sql](deploy/mysql/init/01-schema.sql) | MySQL 8 DDL（Phase 2 转为 Flyway V1） |
+| [0002-phase2-scaffolding.md](docs/decisions/0002-phase2-scaffolding.md) | Phase 2 范围、验证方式与版本锁定 |
+| [V1__init_schema.sql](backend-java/src/main/resources/db/migration/V1__init_schema.sql) | MySQL 8.4 表结构（Flyway V1，24 张表） |
 
 ## 规划中的技术栈
 
@@ -35,7 +36,7 @@
 ```text
 Northstar/
 ├── docs/               # 设计文档
-├── deploy/mysql/init/  # 数据库脚本
+├── deploy/             # 部署辅助文件
 ├── backend-java/       # Spring Boot 服务（Phase 2 创建）
 ├── agent-python/       # FastAPI + LangGraph 服务（Phase 2 创建）
 ├── frontend/           # Vue 3 前端（Phase 2 创建）
