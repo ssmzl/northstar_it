@@ -92,7 +92,7 @@ flowchart LR
 | 数据库 | MySQL | 8.4 |
 | 缓存 | Redis | 7.4 |
 | 消息 | RabbitMQ | 4.x（启用管理界面） |
-| 向量库 | Qdrant | v1.12.x（镜像 tag 固定） |
+| 向量库 | Qdrant | v1.20.x（Phase 2 固定镜像 tag `v1.20.3`） |
 | Python | Python | 3.11+（本机 3.12） |
 | Python | FastAPI / Uvicorn / Pydantic | v2 |
 | Python | LangChain / LangGraph | 最新稳定版，锁定于 `pyproject.toml` |
