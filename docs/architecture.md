@@ -1,7 +1,7 @@
 # 系统架构设计
 
-> 阶段：Phase 1
-> 状态：待确认
+> 阶段：Phase 1 设计；Phase 3 已落地 Java 侧实现（见 `docs/decisions/0003-phase3-java-core.md`）
+> 状态：已确认
 > 关联文档：`docs/requirements.md`、`docs/database-er.md`、`docs/api-contracts.md`、`docs/decisions/0001-architecture-baseline.md`
 
 ## 1. 架构目标与约束

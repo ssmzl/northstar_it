@@ -1,8 +1,8 @@
 # API 契约
 
-> 阶段：Phase 1
+> 阶段：Phase 1 设计；Java 侧已在 Phase 3 实现（实现范围与差异见第 17 节）
 > 适用：Java REST API、Java ↔ Python 内部接口、RabbitMQ 异步事件
-> 状态：待确认
+> 状态：已确认（内部 API、知识库、AI、Agent 与 SSE 待 Phase 4 实现）
 
 ## 1. 通用约定
 
@@ -831,7 +831,7 @@ Triage 响应：
 
 ## 14. 异步事件
 
-### 13.1 信封
+### 14.1 信封
 
 ```json
 {
@@ -855,7 +855,7 @@ Triage 响应：
 | producer | string | 是 | 生产方标识 |
 | payload | object | 是 | 业务负载 |
 
-### 13.2 事件清单
+### 14.2 事件清单
 
 | eventType | 触发时机 | payload 关键字段 |
 | --- | --- | --- |
@@ -865,7 +865,7 @@ Triage 响应：
 | `knowledge.document.uploaded` | 文档上传成功 | documentId、title、docType、categoryId、version、uploadedBy |
 | `knowledge.document.deleted` | 文档删除或重新解析 | documentId、version、reason |
 
-### 13.3 消费约定
+### 14.3 消费约定
 
 - 消费组命名：`northstar-{模块}-{用途}`，写入 `sys_mq_consume_log.consumer_group`。
 - 消息处理必须幂等，重复消息不能产生重复通知或重复 AI 建议。
@@ -891,3 +891,30 @@ Triage 响应：
 - 新增响应字段视为兼容；删除字段、改变语义、收紧校验视为破坏性变更。
 - 枚举新增值时，前端必须能展示未知值而不是渲染空白。
 - OpenAPI 文档与实现同步更新，接口变更需在同一提交中修改本文档。
+
+## 17. Phase 3 实现状态
+
+已实现（Java，`/api/v1`）：
+
+| 模块 | 已实现接口 |
+| --- | --- |
+| 认证 | `POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`、`GET /auth/me`、`PUT /auth/password` |
+| 用户 | `GET/POST /system/users`、`GET/PUT/DELETE /system/users/{id}`、`PUT /{id}/status`、`PUT /{id}/roles`、`POST /{id}/reset-password` |
+| 部门 | `GET /system/departments/tree`、`POST /system/departments`、`PUT/DELETE /system/departments/{id}` |
+| 角色权限 | `GET/POST /system/roles`、`GET/PUT/DELETE /system/roles/{id}`、`PUT /{id}/permissions`、`GET /system/roles/options`、`GET /system/permissions/tree` |
+| 配置审计 | `GET/PUT /system/configs`、`GET /system/audit-logs` |
+| 工单 | `GET/POST /tickets`、`GET/PUT /tickets/{id}`、`GET /tickets/assignees`、9 个状态动作、`GET /tickets/{id}/history`、评论增删查 |
+| 通知 | `GET /notifications`、`GET /notifications/unread-count`、`POST /notifications/{id}/read`、`POST /notifications/read-all` |
+| 工作台统计 | `GET /dashboard/summary`、`GET /analytics/overview`、`/tickets/trend`、`/tickets/distribution`、`/sla` |
+
+与本文档的差异：
+
+1. 统一响应新增 `timestamp`（`yyyy-MM-dd HH:mm:ss`），与 1.3 节一致；分页 `data` 由 `PageResult` 输出 `list / total / pageNum / pageSize`。
+2. `POST /tickets/{id}/reopen` 额外接受 `PENDING_CONFIRM`（用户退回处理），终态受 7 天 / 3 次限制。
+3. `allowedActions` 当前仅包含状态动作与 `EDIT`、`COMMENT`；`UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT` 待后续阶段。
+4. 新增 `GET /system/roles/options`，供用户表单下拉使用。
+5. 评论通知在评论接口内同步写站内通知；工单创建、分派、状态变更仍通过 MQ 异步处理。
+6. `/analytics/*` 的 AI 指标来自 `ai_suggestion` 实时聚合，Phase 3 无数据时为 0 / `null`，不使用演示值。
+7. 未实现：工单附件、知识库、AI 会话、Agent 工作流、`/internal/v1` 内部 API、SSE。
+
+详细决策与验证记录见 `docs/decisions/0003-phase3-java-core.md`。

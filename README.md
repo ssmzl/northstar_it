@@ -4,25 +4,29 @@
 
 ## 当前状态
 
-**Phase 0（仓库勘察）、Phase 1（需求 / 架构 / 数据库 / API 设计）、Phase 2（基础设施与三端工程骨架）已完成，下一步进入 Phase 3 Java 核心业务。**
+**Phase 0（仓库勘察）、Phase 1（需求 / 架构 / 数据库 / API 设计）、Phase 2（基础设施与三端工程骨架）、Phase 3（Java 核心业务）已完成，下一步进入 Phase 4 Python RAG 与 Agent。**
 
-已实际验证：
+Phase 3 已实际验证（2026-12-06，本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.3）：
 
 | 项目 | 验证方式与结果 |
 | --- | --- |
-| Java | `mvn test` 3 个用例通过（统一响应、traceId、健康接口切片测试）；可执行 jar 构建成功 |
-| Python | `pytest` 4 个用例通过；uvicorn 启动后 `GET /health` 返回 200 并回传 `X-Trace-Id` |
-| 前端 | `vue-tsc` 类型检查与 `vite build` 通过 |
-| Compose | `docker compose config` 解析通过；四个容器实际启动，MySQL / Redis / RabbitMQ healthcheck 通过，Qdrant `/readyz` 返回 200 |
-| MySQL / Flyway | 本机 Docker（MySQL 8.0.46）启动 Java 应用后 Flyway 自动执行 V1，24 张业务表与 `flyway_schema_history` 创建成功；二次启动输出 `Schema northstar_it is up to date. No migration necessary.`；表字符集 `utf8mb4_0900_ai_ci`、`+08:00` 时区与 DDL 一致 |
-| 依赖连通性 | `actuator/health` 返回 UP：db（MySQL 8.0）、redis（7.4.12）、rabbit（4.3.5）；`/api/v1/health` 返回统一 `Result` 与 `X-Trace-Id` |
+| Java 单元测试 | `mvn test` 24 个用例通过（工单状态机、SLA 计算、编号生成、动作权限、MQ 消费幂等、统一响应、健康检查） |
+| Flyway | 启动时自动执行 V2 种子迁移：42 个权限点、3 个内置角色、4 个演示账号、4 条 SLA 策略与 6 项系统配置 |
+| 认证 | 登录 / 刷新 / 注销 / 改密经 curl 验证；旧刷新令牌复用返回 401，注销后访问令牌失效 401，禁用账号登录 422 |
+| RBAC | 管理员 36 个权限码、ALL 数据范围；员工访问 `/system/users` 返回 403；非处理人查看工单返回 403；修改用户角色后权限快照即时刷新（13 → 27） |
+| 工单 | 创建 → 分派 → 受理 → 解决 → 确认全链路通过；编号形如 `INC-202612-0001`；乐观锁冲突 409、非法流转 409、重开 3 次后第 4 次 422 |
+| 评论与历史 | 内部评论对普通员工不可见；越权删除评论 403；历史动作 `CREATE/ASSIGN/START/RESOLVE/CONFIRM` 完整 |
+| MQ | 四个队列与死信拓扑创建成功；重复投递同一 `messageId` 只产生一条通知；失败消息重试后进入 `northstar.dlx`，死信消费者记录，消费日志标记 `DEAD` |
+| 定时任务 | 加速调度下验证：72h 待确认 → `RESOLVED`（SYSTEM 历史）、已解决 → `CLOSED`（SYSTEM 历史）、SLA 超时置 `sla_breached=1` 并通知处理人且 24h 去重 |
+| 审计与统计 | 审计日志含成功与失败记录；概览 / 趋势 / 分布 / SLA 指标与数据库聚合一致，无已关闭工单时 `slaRate` 为 `null` |
 
-尚未验证（受环境限制，不能算已完成）：
+尚未验证或未实现（不计入已完成）：
 
-- MySQL 8.4.13 未实际运行：Docker Hub 直连超时，本次改用本机已有 `mysql:8.0` 完成验证，Compose 默认镜像仍锁定 8.4.13。
-- Java ↔ 前端端到端链路未跑通（前端未与后端联合启动做浏览器联调）。
-- Redis / RabbitMQ 只验证了连接与健康检查，MQ 拓扑、消息幂等、缓存逻辑属 Phase 3。
-- `页面原型/northstar_it_prototype.html` 仍是交互原型，其中的数据、统计值与 AI 回复均为演示内容。
+- 工单附件、AI 分析、知识库、Agent、Python 内部 API 与 SSE 属于后续阶段。
+- SLA 扫描、自动确认、自动归档仅用加速间隔验证逻辑，未按生产默认间隔（15 分钟 / 1 小时 / 每天）做长时间等待。
+- MySQL 8.4.13 仍未真机验证（仍为本机 `mysql:8.0` 镜像）。
+- 前端尚未接入真实接口（Phase 5）。
+- 死信消息目前只记录日志，管理端重放入口未实现。
 
 ## 文档
 
@@ -35,13 +39,15 @@
 | [0001-architecture-baseline.md](docs/decisions/0001-architecture-baseline.md) | 技术决策记录（Accepted）与确认结论 |
 | [0002-phase2-scaffolding.md](docs/decisions/0002-phase2-scaffolding.md) | Phase 2 范围、验证方式与版本锁定 |
 | [V1__init_schema.sql](backend-java/src/main/resources/db/migration/V1__init_schema.sql) | MySQL 8.4 表结构（Flyway V1，24 张表） |
+| [V2__seed_rbac.sql](backend-java/src/main/resources/db/migration/V2__seed_rbac.sql) | 权限点、内置角色、演示账号、SLA 策略与系统配置（Flyway V2） |
+| [0003-phase3-java-core.md](docs/decisions/0003-phase3-java-core.md) | Phase 3 范围、关键决策与验证记录 |
 
 ## 技术栈（已锁定版本）
 
 | 层 | 技术 |
 | --- | --- |
 | 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.x、Element Plus 2.14（ECharts 在 Phase 5 引入） |
-| Java 后端 | JDK 17、Spring Boot 3.5.16、MyBatis-Plus 3.5.19、MySQL 8.4、Redis 7.4、RabbitMQ 4.3、Flyway（Spring Security / JWT 在 Phase 3 引入） |
+| Java 后端 | JDK 17、Spring Boot 3.5.16、Spring Security、JJWT 0.12、MyBatis-Plus 3.5.19、MySQL 8.4、Redis 7.4、RabbitMQ 4.3、Flyway |
 | Python Agent | Python 3.12、FastAPI、pydantic-settings（LangChain / LangGraph / Qdrant 在 Phase 4 引入） |
 | 部署 | Docker Compose（Phase 2 编排 MySQL、Redis、RabbitMQ、Qdrant；应用容器在 Phase 6 补齐） |
 
@@ -103,8 +109,22 @@ npm run dev
 
 注意：本机 3306 已被本地 MySQL 9.5 占用，因此 Compose 的 MySQL 宿主端口默认映射为 **3307**（容器内仍是 3306）。`SPRING_DATASOURCE_URL` 默认也指向 `localhost:3307`，无需额外修改。
 
+## 演示账号
+
+仅用于本地开发与演示，密码统一为 `Northstar@2026`；生产环境必须修改或删除这些账号。
+
+| 账号 | 角色 | 部门 | 说明 |
+| --- | --- | --- | --- |
+| `admin` | 系统管理员 | 信息技术部 | 全部权限、`ALL` 数据范围 |
+| `zhouqm` | IT 服务工程师 | 信息技术部 | 查看待分派池、受理与解决工单 |
+| `wangln` | IT 服务工程师 | 信息技术部 | 第二个可分配工程师 |
+| `chensy` | 普通员工 | 研发中心 | 提交、确认、重开本人工单 |
+
 ## 已知遗留
 
+- 工单附件、知识库、AI 助手、Agent 工作流、Python 内部 API 与 SSE 尚未实现（Phase 4 / 5）。
+- 死信消息目前由消费者记录日志，管理端查看与重放入口未实现。
+- SLA 扫描、自动确认与自动归档用加速调度验证过逻辑，未按生产默认间隔做长时间等待验证。
 - MySQL 8.4.13 尚未真机验证（Docker Hub 不可达），当前 DDL 已在 MySQL 8.0.46 执行通过；网络恢复后建议用默认镜像再跑一次 Flyway。
 - Element Plus 当前为全量引入，首屏 JS 约 1.0 MB，Phase 5 改为按需引入。
 - 未引入 Spotless / ArchUnit（ADR-0002 P7 选择 Phase 3 视情况再定）。
@@ -112,7 +132,6 @@ npm run dev
 
 ## 下一步
 
-1. Phase 3：Java 核心业务（认证与 RBAC、组织管理、工单状态机、MQ、审计）。
-2. Phase 4：Python RAG 与 LangGraph 工作流。
-3. Phase 5：前端业务页面接入真实接口。
-4. Phase 6：联调、测试、部署与一键启动。
+1. Phase 4：Python RAG 与 LangGraph 工作流（文档解析、检索、AI 分类建议、内部回调）。
+2. Phase 5：前端业务页面接入真实接口（含附件与 AI 助手页面）。
+3. Phase 6：联调、测试、部署与一键启动。
