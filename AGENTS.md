@@ -6,8 +6,6 @@
 
 - 远程仓库（origin）：`git@github.com:ssmzl/northstar_it.git`，使用 SSH 访问。
 - 默认分支：`main`。
-- 远程初始提交：`3925600 Initial commit`。
-- 远程已有文件：`LICENSE`（MIT License，Copyright (c) 2026 ssmzl）、`README.md`（仅一行 `# northstar_it`）。
 - 本地仓库：已 `git init -b main` 并绑定 origin；`main` 已基于远程初始提交 `3925600` 线性提交并推送，工作区与远程同步。
 - 禁止强制推送覆盖远程 `LICENSE`；同步远程改动使用普通 `git pull --rebase`，无需再处理无关历史。
 
@@ -83,7 +81,7 @@
 
 ### 3.2 Java 后端（核心业务）
 
-- Java 21（若现有环境或仓库已固定 Java 17，则保持 Java 17，不随意升级）
+- Java 17
 - Spring Boot 3.x
 - Spring Security
 - JWT
