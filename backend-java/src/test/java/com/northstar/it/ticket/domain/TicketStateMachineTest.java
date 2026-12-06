@@ -59,4 +59,12 @@ class TicketStateMachineTest {
     void closedTicketHasNoActions() {
         assertThat(stateMachine.actionsFrom(TicketStatus.CANCELLED)).isEmpty();
     }
+
+    @Test
+    void scheduledActionsAreAllowed() {
+        assertThat(stateMachine.target(TicketAction.AUTO_CONFIRM, TicketStatus.PENDING_CONFIRM))
+                .isEqualTo(TicketStatus.RESOLVED);
+        assertThat(stateMachine.target(TicketAction.AUTO_CLOSE, TicketStatus.RESOLVED))
+                .isEqualTo(TicketStatus.CLOSED);
+    }
 }

@@ -31,10 +31,13 @@ public class TicketStateMachine {
         transition(TicketStatus.PROCESSING, TicketAction.CLOSE, TicketStatus.CLOSED);
 
         transition(TicketStatus.PENDING_CONFIRM, TicketAction.CONFIRM, TicketStatus.RESOLVED);
+        // 定时任务：待确认超时自动确认
+        transition(TicketStatus.PENDING_CONFIRM, TicketAction.AUTO_CONFIRM, TicketStatus.RESOLVED);
         // 用户对解决方案不满意时退回待分派池，由处理人重新受理
         transition(TicketStatus.PENDING_CONFIRM, TicketAction.REOPEN, TicketStatus.PENDING_ASSIGN);
 
         transition(TicketStatus.RESOLVED, TicketAction.CLOSE, TicketStatus.CLOSED);
+        transition(TicketStatus.RESOLVED, TicketAction.AUTO_CLOSE, TicketStatus.CLOSED);
         transition(TicketStatus.RESOLVED, TicketAction.REOPEN, TicketStatus.PENDING_ASSIGN);
 
         transition(TicketStatus.CLOSED, TicketAction.REOPEN, TicketStatus.PENDING_ASSIGN);

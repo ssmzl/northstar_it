@@ -239,7 +239,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     private Double firstRowDouble(QueryWrapper<SysTicket> wrapper, double divisor) {
         List<Map<String, Object>> rows = ticketMapper.selectMaps(wrapper);
-        if (rows.isEmpty() || rows.get(0).get("avg_seconds") == null) {
+        // 聚合无数据时 MySQL 返回一行全 NULL，MyBatis 会映射为 null 元素
+        if (rows.isEmpty() || rows.get(0) == null || rows.get(0).get("avg_seconds") == null) {
             return null;
         }
         return round(((Number) rows.get(0).get("avg_seconds")).doubleValue() / divisor);
