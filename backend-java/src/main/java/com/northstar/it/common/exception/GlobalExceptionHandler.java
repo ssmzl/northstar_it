@@ -4,10 +4,18 @@ import com.northstar.it.common.api.Result;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 统一异常处理：业务异常按错误码映射 HTTP 状态，未知异常只返回通用提示，不泄露堆栈与内部信息。
@@ -25,14 +33,48 @@ public class GlobalExceptionHandler {
                 .body(Result.failure(errorCode, ex.getMessage()));
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Result<Void>> handleValidationException(MethodArgumentNotValidException ex) {
+    @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class})
+    public ResponseEntity<Result<Void>> handleValidationException(BindException ex) {
         String detail = ex.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining("; "));
         String message = detail.isEmpty() ? ErrorCode.PARAM_INVALID.getMessage() : detail;
         return ResponseEntity.status(ErrorCode.PARAM_INVALID.getHttpStatus())
                 .body(Result.failure(ErrorCode.PARAM_INVALID, message));
+    }
+
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class})
+    public ResponseEntity<Result<Void>> handleBadRequest(Exception ex) {
+        log.info("请求参数不合法: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.PARAM_INVALID.getHttpStatus())
+                .body(Result.failure(ErrorCode.PARAM_INVALID));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Result<Void>> handleAccessDenied(AccessDeniedException ex) {
+        log.warn("访问被拒绝: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.FORBIDDEN.getHttpStatus())
+                .body(Result.failure(ErrorCode.FORBIDDEN));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Result<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(ErrorCode.METHOD_NOT_ALLOWED.getHttpStatus())
+                .body(Result.failure(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleNoResource(NoResourceFoundException ex) {
+        return ResponseEntity.status(ErrorCode.NOT_FOUND.getHttpStatus())
+                .body(Result.failure(ErrorCode.NOT_FOUND));
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<Result<Void>> handleDuplicateKey(DuplicateKeyException ex) {
+        log.warn("唯一约束冲突: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.DUPLICATE_KEY.getHttpStatus())
+                .body(Result.failure(ErrorCode.DUPLICATE_KEY));
     }
 
     @ExceptionHandler(Exception.class)

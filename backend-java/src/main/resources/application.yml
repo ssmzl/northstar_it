@@ -31,6 +31,19 @@ spring:
     username: ${SPRING_RABBITMQ_USERNAME:northstar}
     password: ${SPRING_RABBITMQ_PASSWORD:change-me}
     connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        default-requeue-rejected: false
+        # 消费失败重试 3 次（1s/2s/4s 退避），超过后由 RepublishMessageRecoverer 转入死信
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 4s
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -67,6 +80,15 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+northstar:
+  security:
+    jwt:
+      # 密钥只允许通过环境变量注入；长度不足 32 字节时应用启动失败
+      secret: ${JWT_SECRET:}
+      issuer: northstar-it
+      access-token-ttl-seconds: ${JWT_ACCESS_TOKEN_TTL_SECONDS:1800}
+      refresh-token-ttl-seconds: ${JWT_REFRESH_TOKEN_TTL_SECONDS:604800}
 
 logging:
   pattern:

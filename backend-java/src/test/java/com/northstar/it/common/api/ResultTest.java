@@ -25,6 +25,7 @@ class ResultTest {
         assertThat(result.getMessage()).isEqualTo("成功");
         assertThat(result.getData()).isEqualTo("ok");
         assertThat(result.getTraceId()).isEqualTo("trace-123");
+        assertThat(result.getTimestamp()).matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}");
     }
 
     @Test
