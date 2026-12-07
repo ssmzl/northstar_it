@@ -10,5 +10,6 @@ public record PythonDocumentMetadata(
         Long categoryId,
         Integer version,
         Boolean enabled,
+        Long uploadedBy,
         String callbackUrl) {
 }

@@ -28,9 +28,13 @@ class FakeVectorStore:
 class FakeCallback:
     def __init__(self) -> None:
         self.notified: list[IndexResult] = []
+        self.actors: list[int | None] = []
 
-    def notify(self, callback_url: str, result: IndexResult) -> bool:
+    def notify(
+        self, callback_url: str, result: IndexResult, actor_user_id: int | None = None
+    ) -> bool:
         self.notified.append(result)
+        self.actors.append(actor_user_id)
         return True
 
 
@@ -43,6 +47,7 @@ def _metadata() -> DocumentIndexMetadata:
             "categoryId": 3,
             "version": 1,
             "enabled": True,
+            "uploadedBy": 7,
             "callbackUrl": "http://java/internal/v1/parse-result",
         }
     )

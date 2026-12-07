@@ -33,7 +33,7 @@ def test_notify_success_posts_token_and_trace_header(monkeypatch: pytest.MonkeyP
     sleeps: list[float] = []
     callback = ParseResultCallback(_settings(), sleep=sleeps.append)
 
-    assert callback.notify("http://java/internal/v1/parse-result", _result()) is True
+    assert callback.notify("http://java/internal/v1/parse-result", _result(), 7) is True
 
     assert len(calls) == 1
     assert calls[0]["url"] == "http://java/internal/v1/parse-result"
@@ -46,6 +46,7 @@ def test_notify_success_posts_token_and_trace_header(monkeypatch: pytest.MonkeyP
     }
     headers = calls[0]["headers"]
     assert headers["X-Internal-Token"] == "internal-secret"
+    assert headers["X-Actor-User-Id"] == "7"
     assert "X-Trace-Id" in headers
     assert sleeps == []
 

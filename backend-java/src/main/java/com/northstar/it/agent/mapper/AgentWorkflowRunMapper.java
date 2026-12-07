@@ -22,13 +22,15 @@ public interface AgentWorkflowRunMapper extends BaseMapper<AgentWorkflowRun> {
     Integer selectMaxSeq(@Param("day") String day);
 
     /**
-     * 超时扫描候选：仍处于 RUNNING 且已有开始时间的运行，超时阈值交给 Java 按工作流配置判定。
+     * 超时扫描候选：RUNNING（以 started_at 为准）与 PENDING（以 created_at 为准）的运行，
+     * 超时阈值交给 Java 按工作流配置判定。
      */
     @Select("""
-            SELECT r.id AS run_id, r.run_no, r.started_at, w.timeout_seconds
+            SELECT r.id AS run_id, r.run_no, r.status, r.started_at, r.created_at, w.timeout_seconds
             FROM agent_workflow_run r
             JOIN agent_workflow w ON w.id = r.workflow_id
-            WHERE r.status = 'RUNNING' AND r.started_at IS NOT NULL
+            WHERE (r.status = 'RUNNING' AND r.started_at IS NOT NULL)
+               OR (r.status = 'PENDING' AND r.created_at IS NOT NULL)
             """)
     List<AgentRunTimeoutCandidate> selectTimeoutCandidates();
 }

@@ -80,7 +80,9 @@ class DocumentIndexService:
     def _notify(self, metadata: DocumentIndexMetadata, result: IndexResult) -> None:
         if self._callback is None:
             return
-        self._callback.notify(metadata.callback_url, result)
+        self._callback.notify(
+            metadata.callback_url, result, actor_user_id=metadata.uploaded_by
+        )
 
 
 @lru_cache(maxsize=1)

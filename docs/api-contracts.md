@@ -1,8 +1,8 @@
 # API 契约
 
-> 阶段：Phase 1 设计；Java 侧已在 Phase 3 实现（实现范围与差异见第 17 节）
+> 阶段：Phase 1 设计；Java 侧 Phase 3 / Phase 4 已实现，Python 侧 Phase 4 已实现（实现范围与差异见第 17 节）
 > 适用：Java REST API、Java ↔ Python 内部接口、RabbitMQ 异步事件
-> 状态：已确认（内部 API、知识库、AI、Agent 与 SSE 待 Phase 4 实现）
+> 状态：已确认（知识库、AI 会话与 SSE、工单 AI 建议、Agent 工作流、内部 API 已在 Phase 4 落地）
 
 ## 1. 通用约定
 
@@ -713,6 +713,13 @@
 
 权限规则：内部 API 不代表“超级权限”。Java 按 `X-Actor-User-Id` 重新加载权限与数据范围，越权返回 `40302`；`X-Internal-Token` 错误返回 `40101`。
 
+回写接口的身份约定（Phase 4 补充）：
+
+- `POST /internal/v1/knowledge/documents/{documentId}/parse-result` 与 `POST /internal/v1/agent/runs` 同样必须携带 `X-Internal-Token` 与 `X-Actor-User-Id`：解析回写使用**文档上传人 ID**（即索引 metadata 中的 `uploadedBy`），运行回写使用**触发人 ID**（Python 从 `userContext.userId` 取值）。Java 以该用户重新加载权限快照，仅用于身份校验与审计留痕，不额外授予业务权限。
+- `/internal/v1/**` 的**全部路径**（含 `/internal/v1/health`）都要求这两个请求头，缺失或非法一律 `40101`，不会执行业务查询。
+- 这些回调接口只供 Python 服务调用，不是用户接口：前端与外部客户端不应直接访问；生产环境必须通过内网或网关限制来源。
+- 解析回写按 `version` 幂等：版本与当前文档一致才更新解析状态，版本过期时返回成功但忽略写入，避免旧任务覆盖新版本。
+
 工单摘要响应示例：
 
 ```json
@@ -775,6 +782,7 @@
 | POST | `/rag/search` | `{ "query": "...", "topK": 5, "categoryIds": [], "scoreThreshold": 0.3 }` |
 | POST | `/triage` | `{ "ticketId": 1001, "title": "...", "description": "...", "type": "INCIDENT" }` |
 | POST | `/chat` | `{ "conversationId": 1, "messages": [], "userContext": {}, "ticketId": null, "traceId": "..." }` |
+| POST | `/chat/stream` | 与 `/chat` 同请求体，返回 SSE 流；事件见 13.1 |
 | POST | `/agent/runs` | `{ "workflowCode": "it_triage", "input": {}, "userContext": {}, "traceId": "...", "callbackUrl": "..." }` |
 
 `metadata` 字段：
@@ -827,7 +835,21 @@ Triage 响应：
 
 - Python 统一响应 `{code, message, data, traceId}`；`code = 0` 成功。
 - 模型 Key 缺失时 `/health` 返回 `degraded`，`/chat` 返回可读的降级回复，不返回 500。
-- `/documents/index` 成功返回 `202`，实际结果通过 Java 内部回调写入。
+- `/documents/index` 是**同步**接口：解析、切片、向量写入在请求内完成，成功时返回 **HTTP 200**，`data` 为 `{documentId, version, status, chunkCount, parseError}`（`status` 取值 `PARSED` / `FAILED`）。解析失败（文件内容不可读）同样返回 200 并由 `status=FAILED` 表达；Qdrant 等依赖不可用返回 `503`（`50302`），由 Java 侧重试。索引完成后 Python 另行调用 Java 内部回调写入解析状态，因此 HTTP 状态不代表回调已成功。
+- `/agent/runs` 立即返回 **202**（`data = {runNo, status: "PENDING"}`），实际执行与回写由后台任务完成。
+
+### 13.1 `/api/v1/chat/stream` SSE 事件
+
+响应头 `Content-Type: text/event-stream`，事件顺序固定为 `message`* → `citation`* → `done`；发生异常时**先** `error` 再 `done`。
+
+| event | data | 说明 |
+| --- | --- | --- |
+| `message` | `{ "delta": "根据" }` | 回答增量文本 |
+| `citation` | `{ "documentId": 21, "documentTitle": "...", "chunkIndex": 3, "score": 0.82 }` | 引用来源 |
+| `done` | `{ "assistantMessageId": null, "runNo": "RUN-...", "degraded": false }` | 结束；Python 侧 `assistantMessageId` 恒为 `null`，由 Java 转发时替换为真实消息 ID |
+| `error` | `{ "code": 50301, "message": "AI 服务暂时不可用，请稍后重试" }` | 执行失败，随后必然紧跟 `done` |
+
+Python 的 `done` 事件还可能携带 `modelName`、`tokenUsage {prompt, completion}`、`content` 与 `citations` 等可选字段，Java 端按需解析并忽略缺失字段。
 
 ## 14. 异步事件
 
@@ -872,18 +894,25 @@ Triage 响应：
 - 失败重试 3 次后进入死信；死信保留原消息体，管理端可查看。
 - 事件结构变更必须递增 `eventVersion`，消费端兼容旧版本至少一个迭代。
 
-## 15. SSE 流式问答（Phase 4）
+## 15. SSE 流式问答（Phase 4，已实现）
 
-`POST /api/v1/ai/conversations/{id}/messages/stream`，`Accept: text/event-stream`。
+`POST /api/v1/ai/conversations/{id}/messages/stream`，`Accept: text/event-stream`。已实现：请求线程只做归属校验、参数校验与限流，读取 Python 流在独立线程池执行，`SseEmitter` 超时 60 秒。
 
 | event | data | 说明 |
 | --- | --- | --- |
 | `message` | `{ "delta": "根据" }` | 增量文本 |
 | `citation` | `{ "documentId": 21, "documentTitle": "...", "chunkIndex": 3 }` | 引用 |
-| `done` | `{ "assistantMessageId": 3002, "runNo": "..." }` | 完成 |
+| `done` | `{ "assistantMessageId": 3002, "runNo": "...", "degraded": false }` | 完成 |
 | `error` | `{ "code": 50301, "message": "AI 服务暂不可用" }` | 错误，必须随后发送 `done` 并关闭连接 |
 
 实现约束：异常必须先发送 `error` 事件再结束；客户端断开时服务端中断上游调用并记录日志；不得只关闭连接不发事件。
+
+实现细节（与上文事件表一致，仅补充字段）：
+
+- Java 原样转发 Python 的 `message` / `citation`；收到 Python `done` 后落库 assistant 消息，再发送带真实 `assistantMessageId` 的 `done`（同时带 `runNo` 与 `degraded`）。
+- 失败路径的 `done` 中 `assistantMessageId` 为 `null`，且不写入 assistant 消息；`runNo` 对应的运行记录置 `FAILED`。
+- 客户端断开时不会补发 `error`，仅取消上游调用并把运行标记为取消原因，避免向已断开的连接写事件。
+- 限流（42901）、越权（40302）等在建立流之前同步返回 JSON 错误，不会先开流再报错。
 
 ## 16. 版本与兼容
 
@@ -892,9 +921,9 @@ Triage 响应：
 - 枚举新增值时，前端必须能展示未知值而不是渲染空白。
 - OpenAPI 文档与实现同步更新，接口变更需在同一提交中修改本文档。
 
-## 17. Phase 3 实现状态
+## 17. 实现状态（Phase 3 / Phase 4）
 
-已实现（Java，`/api/v1`）：
+### 17.1 Phase 3 已实现（Java，`/api/v1`）
 
 | 模块 | 已实现接口 |
 | --- | --- |
@@ -907,14 +936,65 @@ Triage 响应：
 | 通知 | `GET /notifications`、`GET /notifications/unread-count`、`POST /notifications/{id}/read`、`POST /notifications/read-all` |
 | 工作台统计 | `GET /dashboard/summary`、`GET /analytics/overview`、`/tickets/trend`、`/tickets/distribution`、`/sla` |
 
-与本文档的差异：
+### 17.2 Phase 4 已实现
+
+Java（`/api/v1`）：
+
+| 模块 | 实际路径 | 备注 |
+| --- | --- | --- |
+| 知识分类 | `GET /knowledge/categories/tree`、`POST /knowledge/categories`、`PUT/DELETE /knowledge/categories/{id}` | 权限 `knowledge:read` / `knowledge:category:manage`；树结果走 Redis `northstar:kb:category:tree` |
+| 知识文档 | `POST /knowledge/documents`（multipart `file`/`title`/`categoryId`，**202**）、`GET /knowledge/documents`、`GET /knowledge/documents/{id}`、`PUT /knowledge/documents/{id}`、`PUT /knowledge/documents/{id}/enabled`、`DELETE /knowledge/documents/{id}`、`POST /knowledge/documents/{id}/reparse` | 上传响应 `{id, parseStatus}`；重新解析与删除返回 `data=null` |
+| 知识检索 | `POST /knowledge/search` | 权限 `knowledge:search`；5 秒超时调用 Python，依赖失败 `50302` |
+| AI 会话 | `POST /ai/conversations`（**201**）、`GET /ai/conversations`、`GET /ai/conversations/{id}`、`DELETE /ai/conversations/{id}`、`GET /ai/conversations/{id}/messages`、`POST /ai/conversations/{id}/messages`、`POST /ai/conversations/{id}/messages/stream`（SSE） | 消息分页为 `{list, hasMore}`，见 17.3 “Phase 4 差异”第 1 条 |
+| 工单 AI | `POST /tickets/{id}/ai/analyze`（**202**，`{taskId, taskNo}`）、`GET /tickets/{id}/ai/suggestions`、`POST /tickets/{id}/ai/suggestions/{suggestionId}/adopt` | 分析为异步任务，`ticket.created` 也会自动预生成；采纳 `CLASSIFY` 更新优先级/分类并写 `EDIT` 历史，采纳 `DIAGNOSIS` 写内部评论 |
+| Agent 工作流 | `GET /agent/workflows`、`GET /agent/workflows/{id}`、`POST /agent/workflows`（**201**）、`PUT /agent/workflows/{id}`、`PUT /agent/workflows/{id}/status`、`POST /agent/workflows/{id}/run`（**202**，`{runNo}`）、`GET /agent/runs`、`GET /agent/runs/{runNo}`、`GET /agent/runs/{runNo}/steps` | 创建仅支持内置模板 `CHAT` / `TRIAGE`；运行状态 `PENDING/RUNNING/SUCCESS/FAILED/TIMEOUT/CANCELED` |
+| AI 统计 | `GET /analytics/ai?range=7d\|30d\|90d` | 字段以 `AiMetricsVO` 为准，见 17.3 “Phase 4 差异”第 3 条 |
+
+Java 内部 API（`/internal/v1`，需 `X-Internal-Token` + `X-Actor-User-Id`）：
+
+| 实际路径 | 说明 |
+| --- | --- |
+| `GET /internal/v1/health` | 内部存活探针，不访问数据库；同样要求两个请求头 |
+| `GET /internal/v1/tickets/{ticketId}` | 工单摘要，按 `X-Actor-User-Id` 重新判定可见性，越权 `40302` |
+| `GET /internal/v1/tickets/{ticketId}/history?limit=20` | 最近历史 |
+| `GET /internal/v1/tickets/{ticketId}/comments?includeInternal=false` | 评论摘要 |
+| `GET /internal/v1/users/{userId}/brief` | `userId / name / departmentId / departmentName / roleCodes`，不含联系方式 |
+| `POST /internal/v1/knowledge/documents/{documentId}/parse-result` | 解析结果回写，按 `version` 幂等 |
+| `POST /internal/v1/agent/runs` | 运行与节点回写，按 `runNo` 幂等，终态不覆盖 |
+
+Python（`/api/v1` 与 `/health`）：
+
+| 实际路径 | 说明 |
+| --- | --- |
+| `GET /health` | `ok` / `degraded`，含 `embeddingProvider`、`embeddingModelConfigured`、`qdrantReachable` |
+| `POST /documents/index` | **200**，同步解析并写入 Qdrant（见 13 节） |
+| `POST /documents/{documentId}/metadata` | 同步启停到 Qdrant payload |
+| `DELETE /documents/{documentId}?version=` | 删除向量（省略 `version` 时删除该文档全部版本） |
+| `POST /rag/search` | 语义检索 |
+| `POST /triage` | 分诊建议 |
+| `POST /chat`、`POST /chat/stream` | 同步问答 / SSE 问答（事件见 13.1） |
+| `POST /agent/runs` | 触发工作流，**202**，执行完成后回调 Java |
+
+### 17.3 与本文档的差异
+
+Phase 3 差异（沿用）：
 
 1. 统一响应新增 `timestamp`（`yyyy-MM-dd HH:mm:ss`），与 1.3 节一致；分页 `data` 由 `PageResult` 输出 `list / total / pageNum / pageSize`。
 2. `POST /tickets/{id}/reopen` 额外接受 `PENDING_CONFIRM`（用户退回处理），终态受 7 天 / 3 次限制。
 3. `allowedActions` 当前仅包含状态动作与 `EDIT`、`COMMENT`；`UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT` 待后续阶段。
 4. 新增 `GET /system/roles/options`，供用户表单下拉使用。
 5. 评论通知在评论接口内同步写站内通知；工单创建、分派、状态变更仍通过 MQ 异步处理。
-6. `/analytics/*` 的 AI 指标来自 `ai_suggestion` 实时聚合，Phase 3 无数据时为 0 / `null`，不使用演示值。
-7. 未实现：工单附件、知识库、AI 会话、Agent 工作流、`/internal/v1` 内部 API、SSE。
 
-详细决策与验证记录见 `docs/decisions/0003-phase3-java-core.md`。
+Phase 4 差异（实际实现）：
+
+1. `GET /ai/conversations/{id}/messages` 返回 `{ "list": [...], "hasMore": true }`，不是 `PageResult`：按 `id` 倒序取数后反转为正序，`hasMore` 表示是否还有更早的消息；参数为 `beforeId` 与 `pageSize`（无 `pageNum`）。
+2. 消息对象字段为 `id / role / content / citations / modelName / promptTokens / completionTokens / latencyMs / createdAt`，`citations` 是存库时的 JSON 数组，不含 `snippet`。
+3. `GET /analytics/ai` 的响应字段以 `AiMetricsVO` 为准：`suggestionCount / adoptedCount / adoptionRate / taskCount / taskSuccessRate / runCount / runSuccessRate`；比例在无分母时为 `null`（不是 0）。
+4. 工单 AI 建议的 `content` 为**结构化 JSON 对象**（`suggestedType / suggestedPriority / issueCategory / reason`），`confidence` 为 `DECIMAL(4,3)`；建议 VO 只含 `id / type / content / confidence / adopted / createdAt`，不含 `adoptedBy`、`adoptedAt`。
+5. `POST /ai/conversations` 返回 `201`，`POST /knowledge/documents`、`POST /tickets/{id}/ai/analyze`、`POST /agent/workflows/{id}/run` 返回 `202`；上传成功不代表已解析完成，需轮询文档详情。
+6. `/knowledge/search` 响应为 `{ "list": [{documentId, documentTitle, chunkIndex, score, snippet}] }`，`snippet` 为切片正文截断，不返回文件路径。
+7. `POST /agent/workflows` 只接受内置模板（`CHAT` / `TRIAGE`），`graph_spec` 由 Java 常量复制，不接受前端上传图定义。
+8. 内部 API 的 `/internal/v1/health` 也要求 `X-Internal-Token` 与 `X-Actor-User-Id`，未配置内部令牌时一律 `40101`（生产需通过内网/网关限制来源）。
+9. 工单附件仍未实现；`allowedActions` 中的 `UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT` 尚未返回。
+
+详细决策与验证记录见 `docs/decisions/0003-phase3-java-core.md`（Phase 3）与 `docs/decisions/0004-phase4-python-rag-agent.md`（Phase 4）。

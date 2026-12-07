@@ -102,6 +102,7 @@ public class KnowledgeIndexConsumer {
                 document.getCategoryId(),
                 document.getVersion(),
                 document.getEnabled() == null || document.getEnabled() == 1,
+                document.getUploadedBy(),
                 callbackUrl(documentId));
         Path file = storage.resolvePath(document.getStoragePath());
         try {

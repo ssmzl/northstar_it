@@ -70,6 +70,8 @@ public class PythonClient {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
+                // Python 侧 uvicorn 不支持 h2c 升级，固定 HTTP/1.1 避免升级请求被丢弃
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(Math.max(1, properties.getConnectTimeoutMs())))
                 .build();
     }
@@ -90,7 +92,6 @@ public class PythonClient {
                     .post()
                     .uri(uri(DOCUMENTS_INDEX_PATH))
                     .header(TRACE_HEADER, traceId())
-                    .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(parts.build())
                     .retrieve()
                     .body(String.class);

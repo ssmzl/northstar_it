@@ -13,7 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 运行超时巡检：RUNNING 运行超过（工作流超时 + 60 秒宽限）仍无回写则置 TIMEOUT。
+ * 运行超时巡检：RUNNING 以 {@code started_at}、PENDING 以 {@code created_at} 为基准，
+ * 超过（工作流超时 + 60 秒宽限）仍无回写则置 TIMEOUT。
  * 条件更新保证重复执行与并发回写不会互相覆盖。
  */
 @Service
@@ -41,10 +42,17 @@ public class AgentRunTimeoutService {
         }
         int updated = 0;
         for (AgentRunTimeoutCandidate candidate : candidates) {
-            if (candidate == null || candidate.getRunId() == null) {
+            if (candidate == null || candidate.getRunId() == null || candidate.getStatus() == null) {
                 continue;
             }
-            if (!isTimedOut(candidate.getStartedAt(), candidate.getTimeoutSeconds(), now)) {
+            boolean running = RunStatus.RUNNING.name().equals(candidate.getStatus());
+            boolean pending = RunStatus.PENDING.name().equals(candidate.getStatus());
+            if (!running && !pending) {
+                continue;
+            }
+            LocalDateTime reference = referenceTime(candidate.getStatus(), candidate.getStartedAt(),
+                    candidate.getCreatedAt());
+            if (!isTimedOut(reference, candidate.getTimeoutSeconds(), now)) {
                 continue;
             }
             AgentWorkflowRun update = new AgentWorkflowRun();
@@ -52,28 +60,38 @@ public class AgentRunTimeoutService {
             update.setErrorMessage(TIMEOUT_MESSAGE);
             update.setFinishedAt(now);
             update.setDurationMs((int) Math.min(Integer.MAX_VALUE,
-                    Math.max(0L, Duration.between(candidate.getStartedAt(), now).toMillis())));
-            // 仅当仍处于 RUNNING 时才更新，避免覆盖并发回写的终态
+                    Math.max(0L, Duration.between(reference, now).toMillis())));
+            // 仅当状态仍与候选一致时才更新，避免覆盖并发回写的终态
             int rows = runMapper.update(update, Wrappers.<AgentWorkflowRun>lambdaUpdate()
                     .eq(AgentWorkflowRun::getId, candidate.getRunId())
-                    .eq(AgentWorkflowRun::getStatus, RunStatus.RUNNING.name()));
+                    .eq(AgentWorkflowRun::getStatus, candidate.getStatus()));
             if (rows > 0) {
                 updated++;
-                log.warn("工作流运行超时置 TIMEOUT runNo={}", candidate.getRunNo());
+                log.warn("工作流运行超时置 TIMEOUT runNo={} status={}", candidate.getRunNo(),
+                        candidate.getStatus());
             }
         }
         return updated;
     }
 
     /**
-     * 超时判定：开始时间早于（now - 工作流超时秒数 - 60 秒宽限）。
+     * 判定基准时间：RUNNING 取开始时间，PENDING（Python 尚未接受任务）取创建时间。
      */
-    static boolean isTimedOut(LocalDateTime startedAt, Integer timeoutSeconds, LocalDateTime now) {
-        if (startedAt == null || now == null) {
+    static LocalDateTime referenceTime(String status, LocalDateTime startedAt,
+            LocalDateTime createdAt) {
+        return RunStatus.PENDING.name().equals(status) ? createdAt : startedAt;
+    }
+
+    /**
+     * 超时判定：基准时间早于（now - 工作流超时秒数 - 60 秒宽限）。
+     */
+    static boolean isTimedOut(LocalDateTime referenceTime, Integer timeoutSeconds,
+            LocalDateTime now) {
+        if (referenceTime == null || now == null) {
             return false;
         }
         int timeout = timeoutSeconds == null || timeoutSeconds <= 0
                 ? FALLBACK_TIMEOUT_SECONDS : timeoutSeconds;
-        return startedAt.isBefore(now.minusSeconds((long) timeout + GRACE_SECONDS));
+        return referenceTime.isBefore(now.minusSeconds((long) timeout + GRACE_SECONDS));
     }
 }

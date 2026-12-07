@@ -43,6 +43,8 @@ class DocumentIndexMetadata(CamelModel):
     category_id: int | None = Field(default=None, ge=1)
     version: int = Field(default=0, ge=0)
     enabled: bool = True
+    # 上传人：解析结果回写时作为 X-Actor-User-Id，供 Java 内部过滤链校验操作人
+    uploaded_by: int | None = Field(default=None, ge=1)
     callback_url: str = ""
 
     @field_validator("doc_type")

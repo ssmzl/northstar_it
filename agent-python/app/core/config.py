@@ -44,7 +44,8 @@ class Settings(BaseSettings):
     chunk_size: int = 800
     chunk_overlap: int = 120
     retrieval_top_k: int = 5
-    score_threshold: float = 0.3
+    # Mock Embedding 使用词法特征哈希，相似度整体偏低；0.1 适合本地演示，真实嵌入可用 0.3
+    score_threshold: float = 0.1
 
     # 限制与异步任务
     max_document_bytes: int = 20 * 1024 * 1024

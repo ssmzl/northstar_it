@@ -13,6 +13,7 @@ from app.schemas.documents import IndexResult
 logger = logging.getLogger(__name__)
 
 _INTERNAL_TOKEN_HEADER = "X-Internal-Token"
+_ACTOR_USER_ID_HEADER = "X-Actor-User-Id"
 
 
 class ParseResultCallback:
@@ -26,7 +27,9 @@ class ParseResultCallback:
         self._token = settings.internal_token
         self._sleep = sleep
 
-    def notify(self, callback_url: str, result: IndexResult) -> bool:
+    def notify(
+        self, callback_url: str, result: IndexResult, actor_user_id: int | None = None
+    ) -> bool:
         url = (callback_url or "").strip()
         if not url:
             logger.info("未配置 callbackUrl，跳过解析结果回写 documentId=%s", result.document_id)
@@ -39,6 +42,8 @@ class ParseResultCallback:
         }
         if self._token:
             headers[_INTERNAL_TOKEN_HEADER] = self._token
+        if actor_user_id:
+            headers[_ACTOR_USER_ID_HEADER] = str(actor_user_id)
 
         for attempt in range(self._retries + 1):
             try:
