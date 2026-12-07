@@ -1,5 +1,6 @@
 package com.northstar.it.analytics.service;
 
+import com.northstar.it.analytics.vo.AiMetricsVO;
 import com.northstar.it.analytics.vo.AnalyticsOverviewVO;
 import com.northstar.it.analytics.vo.DashboardSummaryVO;
 import com.northstar.it.analytics.vo.DistributionItemVO;
@@ -16,6 +17,8 @@ public interface AnalyticsService {
     List<DistributionItemVO> distribution(String dimension, String range);
 
     SlaMetricsVO sla(String range);
+
+    AiMetricsVO aiMetrics(String range);
 
     DashboardSummaryVO dashboard();
 }

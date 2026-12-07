@@ -1,6 +1,7 @@
 package com.northstar.it.analytics.controller;
 
 import com.northstar.it.analytics.service.AnalyticsService;
+import com.northstar.it.analytics.vo.AiMetricsVO;
 import com.northstar.it.analytics.vo.AnalyticsOverviewVO;
 import com.northstar.it.analytics.vo.DistributionItemVO;
 import com.northstar.it.analytics.vo.SlaMetricsVO;
@@ -51,5 +52,11 @@ public class AnalyticsController {
     @GetMapping("/sla")
     public Result<SlaMetricsVO> sla(@RequestParam(defaultValue = "30d") String range) {
         return Result.success(analyticsService.sla(range));
+    }
+
+    @Operation(summary = "AI 与 Agent 指标")
+    @GetMapping("/ai")
+    public Result<AiMetricsVO> ai(@RequestParam(defaultValue = "30d") String range) {
+        return Result.success(analyticsService.aiMetrics(range));
     }
 }

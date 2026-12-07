@@ -3,6 +3,7 @@ package com.northstar.it.analytics.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.northstar.it.analytics.mapper.AnalyticsMapper;
+import com.northstar.it.analytics.vo.AiMetricsVO;
 import com.northstar.it.analytics.vo.AnalyticsOverviewVO;
 import com.northstar.it.analytics.vo.DashboardSummaryVO;
 import com.northstar.it.analytics.vo.DistributionItemVO;
@@ -141,6 +142,26 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         Double slaRate = closedCount == 0 ? null : round((double) (closedCount - breachedCount) / closedCount);
         return new SlaMetricsVO(closedCount, breachedCount, slaRate,
                 averageFirstResponseMinutes(window), averageResolveHours(window));
+    }
+
+    @Override
+    public AiMetricsVO aiMetrics(String range) {
+        RangeWindow window = parseRange(range);
+        long suggestionCount = analyticsMapper.countAiSuggestions(window.from(), window.to());
+        long adoptedCount = analyticsMapper.countAdoptedAiSuggestions(window.from(), window.to());
+        long taskCount = analyticsMapper.countAiTasks(window.from(), window.to());
+        long taskSuccessCount = analyticsMapper.countSuccessfulAiTasks(window.from(), window.to());
+        long runCount = analyticsMapper.countAgentRuns(window.from(), window.to());
+        long runSuccessCount = analyticsMapper.countSuccessfulAgentRuns(window.from(), window.to());
+        // 无数据时不给出 0%，避免把“没有样本”误读为“全部失败”
+        Double adoptionRate = suggestionCount == 0 ? null
+                : round((double) adoptedCount / suggestionCount);
+        Double taskSuccessRate = taskCount == 0 ? null
+                : round((double) taskSuccessCount / taskCount);
+        Double runSuccessRate = runCount == 0 ? null
+                : round((double) runSuccessCount / runCount);
+        return new AiMetricsVO(suggestionCount, adoptedCount, adoptionRate, taskCount,
+                taskSuccessRate, runCount, runSuccessRate);
     }
 
     @Override

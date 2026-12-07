@@ -56,7 +56,7 @@
 - [ ] Task 6: Java AI 会话、流式问答与工单 AI 建议
   - [ ] SubTask 6.1: 实体与 Mapper：`AiConversation`、`AiMessage`、`AiTask`、`AiSuggestion`；会话/消息/任务/建议 DTO 与 VO
   - [ ] SubTask 6.2: `AiConversationService`：创建/列表/详情/消息分页（`beforeId`）/逻辑删除，归属校验（非本人 `40302`）；发送消息保存 user 消息、构建最近 10 条历史与最小用户上下文
-  - [ ] SubTask 6.3: `AiChatService`：Redis 限流 20 次/分钟（`42901`）；调用 Python `/chat`（连接 3s、读取 30s）；成功后保存 assistant 消息（citations/model/token/latency），记录 `it_chat` 运行与节点，更新会话标题/消息数；失败返回 `50301` 且不写 assistant 消息
+  - [ ] SubTask 6.3: `AiChatService`：Redis 限流 20 次/分钟（`42901`）；调用 Python `/chat`（连接 3s、读取 30s）；成功后保存 assistant 消息（citations/model/token/latency），复用 Task 7 的 `AgentRunService.startRun/completeRun` 记录 `it_chat` 运行与节点，更新会话标题/消息数；失败返回 `50301` 且不写 assistant 消息
   - [ ] SubTask 6.4: SSE：`POST /ai/conversations/{id}/messages/stream` + `SseEmitter`（超时 60s，独立线程池），转发 `message`/`citation`/`done`/`error`；异常先 `error` 后 `done`；客户端断开中断上游并记录日志
   - [ ] SubTask 6.5: `AiTaskService`：任务编号 `TASK-yyyyMMdd-000001`（Redis 自增，冲突重试）、状态流转、`request_payload/result_payload` 脱敏
   - [ ] SubTask 6.6: 工单 AI 分析：`POST /tickets/{id}/ai/analyze` 创建任务并通过 `ticket.ai.requested` 事件异步执行；`TicketAiConsumer`（`northstar.ticket.ai.q`，消费组 `northstar-ai-triage`）处理手动与 `ticket.created` 自动预生成；调用 Python `/triage`，写 `ai_suggestion`（CLASSIFY），同一工单同类型未采纳建议 1 小时内复用
@@ -67,12 +67,13 @@
 - [ ] Task 7: Java Agent 工作流与 AI 统计
   - [ ] SubTask 7.1: 实体与 Mapper：`AgentWorkflow`、`AgentWorkflowRun`、`AgentWorkflowRunStep`
   - [ ] SubTask 7.2: `AgentWorkflowService`：列表/详情/创建（仅内置模板 `CHAT`/`TRIAGE`）/更新名称超时重试/发布停用；`code` 唯一、非法状态流转 `42201`
-  - [ ] SubTask 7.3: `AgentRunService`：运行编号 `RUN-yyyyMMdd-xxxx`；触发时校验工作流 `PUBLISHED`，创建 `PENDING` 运行并调用 Python `/agent/runs`（失败置 `FAILED` 并返回 `50301`），成功返回 `202 {runNo}`
+  - [ ] SubTask 7.3: `AgentRunService`：运行编号 `RUN-yyyyMMdd-xxxx`（Redis 自增、冲突重试）；提供 `startRun(workflowCode, triggerType, userId, bizId, input)` 与 `completeRun(runNo, status, output, error, durationMs, steps)` 供对话记录复用；触发运行时校验工作流 `PUBLISHED`，创建 `PENDING` 运行并调用 Python `/agent/runs`（失败置 `FAILED` 并返回 `50301`），成功返回 `202 {runNo}`
   - [ ] SubTask 7.4: 内部回写：新增 `InternalAgentController`（`POST /internal/v1/agent/runs`），按 `runNo` 幂等更新状态/输出/耗时/错误，按 `seq` 插入节点；终态不重复覆盖
   - [ ] SubTask 7.5: 查询接口：`GET /agent/workflows`、`/agent/workflows/{id}`、`/agent/runs`（工作流、状态、bizId、时间）、`/agent/runs/{runNo}`、`/agent/runs/{runNo}/steps`；不返回完整提示词与密钥
   - [ ] SubTask 7.6: 超时任务：每分钟将 `RUNNING` 且开始时间超过工作流超时 + 60 秒的运行置 `TIMEOUT`
   - [ ] SubTask 7.7: `GET /api/v1/analytics/ai?range=7d|30d|90d`：AI 建议数/采纳率/任务成功率/工作流成功率，真实聚合，无数据返回 0 或 `null`
   - [ ] SubTask 7.8: 测试：工作流状态非法流转、运行编号并发、回写幂等、超时任务、AI 统计空数据口径
+  - [ ] SubTask 7.9: 运行超时扫描同时覆盖 `PENDING` 与 `RUNNING`（`PENDING` 以创建时间判定），避免 Python 未接受请求时运行永久停留；补充对应单元测试
 
 - [ ] Task 8: 种子数据、文档同步与端到端验证
   - [ ] SubTask 8.1: `V3__seed_ai.sql`：内置工作流 `it_chat` / `it_triage`（`graph_spec`、PUBLISHED、超时/重试）、知识分类示例（根分类 + 子分类）
@@ -86,6 +87,7 @@
 
 - Task 1 → Task 2 → Task 3（Python 共享 `config/router/schemas`，串行避免冲突）
 - Task 4 → Task 5、Task 6、Task 7（Java 依赖内部安全链、`PythonClient`、MQ 拓扑与配置）
-- Task 5、Task 6、Task 7 之间无共享文件，可在 Task 4 完成后并行
+- Task 5 与 Task 7 无共享文件，可在 Task 4 完成后并行
+- Task 6 依赖 Task 7 的 `AgentRunService.startRun/completeRun`（对话运行记录），在 Task 7 完成后开始
 - Task 1 与 Task 4 可并行（按 spec 中的契约实现）
 - Task 8 依赖全部；先执行自动化测试，再做真实容器端到端验证

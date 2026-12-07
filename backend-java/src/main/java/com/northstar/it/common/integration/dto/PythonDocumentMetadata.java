@@ -9,5 +9,6 @@ public record PythonDocumentMetadata(
         String docType,
         Long categoryId,
         Integer version,
+        Boolean enabled,
         String callbackUrl) {
 }

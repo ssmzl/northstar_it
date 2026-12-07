@@ -102,6 +102,10 @@ def get_vector_store() -> QdrantVectorStore:
     return _vector_store()
 
 
+def get_embedding_provider() -> EmbeddingProvider:
+    return _embedding_provider()
+
+
 def get_index_service() -> DocumentIndexService:
     return DocumentIndexService(
         settings=get_settings(),

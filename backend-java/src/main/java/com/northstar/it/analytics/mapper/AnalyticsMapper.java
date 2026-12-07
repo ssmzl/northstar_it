@@ -22,4 +22,28 @@ public interface AnalyticsMapper {
             WHERE adopted = 1 AND created_at >= #{from} AND created_at < #{to}
             """)
     long countAdoptedAiSuggestions(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Select("""
+            SELECT COUNT(*) FROM ai_task
+            WHERE created_at >= #{from} AND created_at < #{to}
+            """)
+    long countAiTasks(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Select("""
+            SELECT COUNT(*) FROM ai_task
+            WHERE status = 'SUCCESS' AND created_at >= #{from} AND created_at < #{to}
+            """)
+    long countSuccessfulAiTasks(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Select("""
+            SELECT COUNT(*) FROM agent_workflow_run
+            WHERE created_at >= #{from} AND created_at < #{to}
+            """)
+    long countAgentRuns(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Select("""
+            SELECT COUNT(*) FROM agent_workflow_run
+            WHERE status = 'SUCCESS' AND created_at >= #{from} AND created_at < #{to}
+            """)
+    long countSuccessfulAgentRuns(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }

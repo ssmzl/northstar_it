@@ -179,7 +179,7 @@ class PythonClientTest {
         java.nio.file.Path file = java.nio.file.Files.createTempFile("northstar-doc", ".md");
         java.nio.file.Files.writeString(file, "# 标题\n内容");
         client.indexDocument(file, new com.northstar.it.common.integration.dto.PythonDocumentMetadata(
-                21L, "企业 VPN 使用", "MD", 2L, 1, "http://backend-java:8080/internal/v1/x"));
+                21L, "企业 VPN 使用", "MD", 2L, 1, true, "http://backend-java:8080/internal/v1/x"));
         assertThat(lastPath.get()).isEqualTo("/api/v1/documents/index");
         assertThat(lastBody.get()).contains("name=\"metadata\"").contains("企业 VPN 使用");
         assertThat(lastBody.get()).contains("name=\"file\"; filename=\"northstar-doc");
