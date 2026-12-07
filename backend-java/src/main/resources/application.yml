@@ -89,6 +89,27 @@ northstar:
       issuer: northstar-it
       access-token-ttl-seconds: ${JWT_ACCESS_TOKEN_TTL_SECONDS:1800}
       refresh-token-ttl-seconds: ${JWT_REFRESH_TOKEN_TTL_SECONDS:604800}
+  # 内部 API（Python → Java）：令牌缺失时应用可启动，但 /internal/v1/** 一律 40101
+  internal:
+    token: ${INTERNAL_TOKEN:}
+    base-url: ${INTERNAL_BASE_URL:http://localhost:8080}
+  # Java → Python：连接超时统一，读取超时按调用场景区分
+  python:
+    base-url: ${PYTHON_BASE_URL:http://localhost:8000}
+    connect-timeout-ms: ${PYTHON_CONNECT_TIMEOUT_MS:3000}
+    chat-timeout-seconds: ${PYTHON_CHAT_TIMEOUT_SECONDS:30}
+    rag-timeout-seconds: ${PYTHON_RAG_TIMEOUT_SECONDS:5}
+    index-timeout-seconds: ${PYTHON_INDEX_TIMEOUT_SECONDS:120}
+    agent-timeout-seconds: ${PYTHON_AGENT_TIMEOUT_SECONDS:10}
+    metadata-timeout-seconds: ${PYTHON_METADATA_TIMEOUT_SECONDS:3}
+  upload:
+    root: ${UPLOAD_ROOT:./data/uploads}
+    max-knowledge-size: ${MAX_KNOWLEDGE_FILE_SIZE:20MB}
+  # AI 能力开关与限流
+  ai:
+    rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MINUTE:20}
+    auto-triage-enabled: ${AI_AUTO_TRIAGE_ENABLED:true}
+    history-limit: 10
 
 logging:
   pattern:

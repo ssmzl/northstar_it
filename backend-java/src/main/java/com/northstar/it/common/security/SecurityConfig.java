@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -37,7 +38,11 @@ public class SecurityConfig {
             "/actuator/info"
     };
 
+    /**
+     * 业务链：内部接口由 InternalSecurityConfig 的 @Order(1) 链先行匹配，这里排在第二位。
+     */
     @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokenProvider,
             PermissionService permissionService, StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper) throws Exception {

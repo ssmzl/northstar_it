@@ -30,6 +30,7 @@ public class RabbitMqConfig {
     public static final String TICKET_CREATED_QUEUE = "northstar.ticket.created.q";
     public static final String TICKET_NOTIFY_QUEUE = "northstar.ticket.notify.q";
     public static final String KNOWLEDGE_INDEX_QUEUE = "northstar.knowledge.index.q";
+    public static final String TICKET_AI_QUEUE = "northstar.ticket.ai.q";
     public static final String DEAD_QUEUE = "northstar.dead.q";
 
     @Bean
@@ -64,6 +65,14 @@ public class RabbitMqConfig {
         return durableQueue(KNOWLEDGE_INDEX_QUEUE);
     }
 
+    /**
+     * 工单 AI 分析队列：工单创建后自动预生成建议，以及手动触发分析。
+     */
+    @Bean
+    public Queue ticketAiQueue() {
+        return durableQueue(TICKET_AI_QUEUE);
+    }
+
     @Bean
     public Queue deadLetterQueue() {
         return QueueBuilder.durable(DEAD_QUEUE).build();
@@ -87,6 +96,16 @@ public class RabbitMqConfig {
     @Bean
     public Binding knowledgeIndexBinding(Queue knowledgeIndexQueue, TopicExchange northstarTopicExchange) {
         return BindingBuilder.bind(knowledgeIndexQueue).to(northstarTopicExchange).with("knowledge.document.*");
+    }
+
+    @Bean
+    public Binding ticketAiCreatedBinding(Queue ticketAiQueue, TopicExchange northstarTopicExchange) {
+        return BindingBuilder.bind(ticketAiQueue).to(northstarTopicExchange).with("ticket.created");
+    }
+
+    @Bean
+    public Binding ticketAiRequestedBinding(Queue ticketAiQueue, TopicExchange northstarTopicExchange) {
+        return BindingBuilder.bind(ticketAiQueue).to(northstarTopicExchange).with("ticket.ai.requested");
     }
 
     @Bean

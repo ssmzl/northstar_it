@@ -12,15 +12,23 @@ class HealthData(CamelModel):
     status: Literal["ok", "degraded"]
     llm_provider: str
     model_configured: bool
+    embedding_provider: str
+    embedding_model_configured: bool
+    qdrant_reachable: bool
 
 
-def evaluate_health(settings: Settings) -> HealthData:
-    """模型 Key 缺失或供应商非 mock 时标记 degraded，而不是让接口报错。"""
-    model_configured = settings.llm_provider == "mock" or bool(settings.llm_api_key)
+def evaluate_health(settings: Settings, qdrant_reachable: bool) -> HealthData:
+    """模型 Key 缺失或向量库不可达时标记 degraded，而不是让接口报错。"""
+    model_configured = settings.llm_model_configured
+    embedding_model_configured = settings.embedding_model_configured
+    healthy = model_configured and embedding_model_configured and qdrant_reachable
     return HealthData(
         service=settings.service_name,
         version=settings.service_version,
-        status="ok" if model_configured else "degraded",
+        status="ok" if healthy else "degraded",
         llm_provider=settings.llm_provider,
         model_configured=model_configured,
+        embedding_provider=settings.embedding_provider,
+        embedding_model_configured=embedding_model_configured,
+        qdrant_reachable=qdrant_reachable,
     )
