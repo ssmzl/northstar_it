@@ -29,4 +29,10 @@ public interface TicketService {
      * 按数据范围获取可见工单；不存在返回 40401，越权返回 40302。
      */
     SysTicket getVisibleTicket(Long id);
+
+    /**
+     * 采纳 AI 分类建议：只更新优先级与问题分类，不修改状态，并写入 EDIT 历史。
+     * 优先级必须是合法枚举值，否则返回 40001。
+     */
+    void applyAiClassification(Long ticketId, String priority, String issueCategory, String reason);
 }

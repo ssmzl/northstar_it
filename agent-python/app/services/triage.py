@@ -125,6 +125,10 @@ class TriageService:
     def from_settings(cls, settings: Settings) -> "TriageService":
         return cls(settings, create_chat_model(settings))
 
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
     def triage(
         self, *, title: str, description: str, ticket_type: str | None = None
     ) -> TriageOutcome:

@@ -48,6 +48,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Service
 public class TicketServiceImpl implements TicketService {
@@ -344,6 +345,28 @@ public class TicketServiceImpl implements TicketService {
             throw new BizException(ErrorCode.DATA_SCOPE_DENIED, "无权访问该工单");
         }
         return ticket;
+    }
+
+    @Override
+    @Transactional
+    public void applyAiClassification(Long ticketId, String priority, String issueCategory, String reason) {
+        SysTicket ticket = getVisibleTicket(ticketId);
+        LoginUser user = SecurityUtils.currentUser();
+        TicketPriority targetPriority = parsePriority(priority);
+        String category = StringUtils.hasText(issueCategory) ? issueCategory.trim() : ticket.getIssueCategory();
+
+        LambdaUpdateWrapper<SysTicket> update = Wrappers.lambdaUpdate();
+        update.eq(SysTicket::getId, ticket.getId())
+                .set(SysTicket::getPriority, targetPriority.name())
+                .set(category != null, SysTicket::getIssueCategory, category)
+                .setSql("version = version + 1");
+        ticketMapper.update(null, update);
+
+        String remark = "采纳 AI 建议：优先级 " + targetPriority.name() + "，问题分类 "
+                + (category == null ? "未分类" : category);
+        historyWriter.write(ticket, TicketAction.EDIT, ticket.getStatus(), ticket.getStatus(),
+                user.getUserId(), user.getRealName(), OperatorType.USER,
+                ticket.getAssigneeId(), ticket.getAssigneeId(), remark);
     }
 
     private void checkVersion(SysTicket ticket, Integer expectedVersion) {
