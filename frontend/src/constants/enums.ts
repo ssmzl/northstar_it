@@ -160,6 +160,8 @@ export const PERMISSIONS = {
   ticketCreate: 'ticket:create',
   ticketRead: 'ticket:read',
   ticketReadPool: 'ticket:read:pool',
+  ticketUpdate: 'ticket:update',
+  ticketPriorityUpdate: 'ticket:priority:update',
   ticketAssign: 'ticket:assign',
   ticketAccept: 'ticket:accept',
   ticketResolve: 'ticket:resolve',

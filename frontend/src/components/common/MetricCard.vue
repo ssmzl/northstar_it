@@ -1,31 +1,28 @@
 <script setup lang="ts">
-import { computed, useAttrs } from 'vue'
+import { computed } from 'vue'
 
-/** 指标卡：value 为 null 时统一显示 '—'，父组件传入 click 监听时才呈现可点击态 */
-defineOptions({ inheritAttrs: false })
-
+/** 指标卡：value 为 null 时统一显示 '—'；clickable 为 true 时响应点击与回车 */
 const props = withDefaults(
   defineProps<{
     label: string
     value: string | number | null
     hint?: string
     tone?: 'default' | 'brand' | 'warning' | 'danger'
+    clickable?: boolean
   }>(),
   {
     hint: '',
     tone: 'default',
+    clickable: false,
   },
 )
 
 const emit = defineEmits<{ click: [] }>()
 
-const attrs = useAttrs()
-const clickable = computed(() => Boolean(attrs.onClick))
-
 const displayValue = computed(() => (props.value === null || props.value === '' ? '—' : props.value))
 
 function handleClick() {
-  if (clickable.value) {
+  if (props.clickable) {
     emit('click')
   }
 }
@@ -35,7 +32,10 @@ function handleClick() {
   <div
     class="metric-card"
     :class="[`tone-${tone}`, { clickable }]"
+    :role="clickable ? 'button' : undefined"
+    :tabindex="clickable ? 0 : undefined"
     @click="handleClick"
+    @keydown.enter="handleClick"
   >
     <p class="metric-label">{{ label }}</p>
     <p class="metric-value">{{ displayValue }}</p>

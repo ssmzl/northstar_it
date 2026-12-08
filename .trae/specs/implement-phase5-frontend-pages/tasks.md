@@ -25,20 +25,20 @@
   - [ ] SubTask 3.1: `backend-java/src/main/resources/application.yml` 在 `spring` 下新增 `servlet.multipart.max-file-size: 20MB` 与 `max-request-size: 25MB`（与 `northstar.upload.max-knowledge-size` 对齐），不修改任何业务逻辑
   - [ ] 验证：`mvn -q -DskipTests compile` 通过；联调阶段上传 > 1MB 的 PDF/DOCX 不再因 `MaxUploadSizeExceededException` 失败
 
-- [ ] Task 4: 工作台与通知
+- [x] Task 4: 工作台与通知
   - [ ] SubTask 4.1: 重写 `views/DashboardView.vue`：欢迎区（当前用户/角色/部门）、指标卡（`myOpenTickets`、`myPendingConfirm`、`poolTickets`、`assignedToMe`、`slaAtRisk`，`null` 不渲染）、最近工单表格（工单号/标题/状态/优先级/创建时间，点击进入详情）、`global` 概览区（有权限时显示并链接服务分析）
   - [ ] SubTask 4.2: 指标卡点击跳转工单列表并带上对应筛选（待确认 → `status=PENDING_CONFIRM`；待分派池 → `status=PENDING_ASSIGN`；分配给我 → `assigneeId=当前用户`）
   - [ ] SubTask 4.3: 删除已无用的 `src/api/health.ts`，移除健康检查占位内容
   - [ ] 验证：`npm run type-check`；真实登录后工作台数据与 `/dashboard/summary` 一致，空数据时展示空状态
 
-- [ ] Task 5: 工单列表与创建
+- [x] Task 5: 工单列表与创建
   - [ ] SubTask 5.1: `views/tickets/TicketListView.vue`：筛选区（关键字、状态、类型、优先级、SLA、处理人、创建时间范围）、分页表格（工单号/标题/类型/优先级/状态/申请人/处理人/部门/SLA/创建时间）、排序切换、每页条数；从路由 query 初始化筛选并双向同步
   - [ ] SubTask 5.2: 创建工单弹窗：标题（10–200）、描述（10–5000）、类型、优先级（可空，后端取默认），提交 `POST /tickets`，成功后提示工单号、关闭并刷新列表
   - [ ] SubTask 5.3: 处理人下拉仅对有 `ticket:assign` 的用户显示，数据来自 `GET /tickets/assignees`（展示姓名/部门/在办数）
   - [ ] SubTask 5.4: 加载态（表格 loading）、空态、错误重试；无 `ticket:create` 权限时不显示创建按钮
   - [ ] 验证：`npm run type-check`；真实创建 > 筛选 > 分页 > 进入详情链路可用
 
-- [ ] Task 6: 工单详情与处理
+- [x] Task 6: 工单详情与处理
   - [ ] SubTask 6.1: `views/tickets/TicketDetailView.vue` 基本信息区：工单号、标题、状态/优先级/类型标签、申请人/部门、处理人、问题分类、创建/更新时间、SLA 截止与状态、重开次数
   - [ ] SubTask 6.2: 动作区仅渲染 `allowedActions`：分派（处理人+备注）、领取/受理（确认）、提交解决方案（10–5000）、确认解决（备注可选）、重新打开（原因必填）、驳回（原因必填）、关闭（备注可选）、撤销（原因必填）；统一携带 `expectedVersion`，`40901` 时提示并重新加载
   - [ ] SubTask 6.3: 编辑弹窗：有 `ticket:update` 且 `allowedActions` 含 `EDIT` 时展示标题/描述/类型；有 `ticket:priority:update` 时展示优先级/问题分类；提交 `PUT /tickets/{id}`
@@ -47,7 +47,7 @@
   - [ ] SubTask 6.6: AI 建议区：有 `ticket:ai:analyze` 时显示“AI 分析”按钮（202 后 2 秒轮询、最多 30 秒、卸载清理定时器）；展示 `CLASSIFY/DIAGNOSIS` 建议、置信度与理由；有 `ticket:ai:adopt` 时可采纳并在成功后刷新详情/历史/建议
   - [ ] 验证：`npm run type-check`；用工程师账号走通受理→提交方案，用员工账号走通确认/重开
 
-- [ ] Task 7: 知识库
+- [x] Task 7: 知识库
   - [ ] SubTask 7.1: `views/knowledge/KnowledgeView.vue` 左右布局：左侧分类树（含“全部”节点、文档数不展示假值），右侧文档列表（标题/分类/docType/大小/解析状态/切片数/启用/版本/上传时间）
   - [ ] SubTask 7.2: 分类管理（`knowledge:category:manage`）：新增根分类/子分类、编辑、删除确认；删除失败展示后端原因
   - [ ] SubTask 7.3: 文档上传弹窗：标题、分类、文件（accept `.pdf,.docx,.txt,.md`，前端校验 20MB 与扩展名）；202 后每 2 秒轮询详情直到 `PARSED/FAILED`（最多 60 秒），展示 `chunkCount` 或 `parseError`
@@ -55,27 +55,27 @@
   - [ ] SubTask 7.5: 检索调试面板：query、topK（1–20）、分类多选、scoreThreshold（0–1），结果按分数展示标题/切片序号/片段，空结果显示空态
   - [ ] 验证：`npm run type-check`；真实上传 Markdown/TXT 后状态从 `UPLOADED` → `PARSING` → `PARSED`，检索能命中
 
-- [ ] Task 8: AI 助手（流式问答）
+- [x] Task 8: AI 助手（流式问答）
   - [ ] SubTask 8.1: `views/ai/AssistantView.vue` 左侧会话列表（分页、“新建会话”、删除确认、当前高亮），右侧消息区（用户/助手气泡、时间、模型名与耗时、`degraded` 提示）与输入区（多行、Enter 发送/Shift+Enter 换行、发送中禁用、停止按钮）
   - [ ] SubTask 8.2: 新建会话后自动进入；打开会话加载最近消息（`GET /ai/conversations/{id}/messages`，`hasMore` 时支持加载更早消息）
   - [ ] SubTask 8.3: 发送使用 SSE：先本地追加用户消息，助手气泡按 `message.delta` 增量更新，`citation` 渲染引用（文档标题+切片序号+分数），`done` 后刷新消息列表并更新会话标题/列表，`error` 显示错误并恢复输入
   - [ ] SubTask 8.4: `AbortController` 中断：停止按钮、切换会话、路由离开均取消请求；避免未捕获异常与控制台报错
   - [ ] 验证：`npm run type-check`；真实发送问题可见增量输出与引用；停止/切换会话不产生半截消息
 
-- [ ] Task 9: Agent 工作流与运行记录
+- [x] Task 9: Agent 工作流与运行记录
   - [ ] SubTask 9.1: `views/agent/AgentView.vue` 工作流区域：列表（code/name/status/version/超时/重试/更新时间）、详情抽屉（含 `graphSpec` JSON）、创建弹窗（code/name/description/template=CHAT|TRIAGE，仅 `agent:workflow:manage`）、编辑（名称/描述/超时 10–600/重试 0–3）、发布/停用
   - [ ] SubTask 9.2: 触发运行：输入 JSON 文本框（可空，提交前校验 JSON）、`POST /agent/workflows/{id}/run` 返回 202，提示 `runNo` 并刷新运行列表
   - [ ] SubTask 9.3: 运行记录表：按工作流、状态、业务 ID、时间范围筛选并分页；详情抽屉展示状态/耗时/触发类型/`traceId`/错误摘要/输入输出 JSON；节点表按 `seq` 展示节点名、类型、状态、耗时、token
   - [ ] SubTask 9.4: 权限控制：无 `agent:run:execute` 不显示运行按钮，无 `agent:workflow:manage` 不显示写操作
   - [ ] 验证：`npm run type-check`；真实触发一次运行后列表出现 `PENDING/RUNNING` 并最终变为终态，节点可见
 
-- [ ] Task 10: 服务分析（ECharts）
+- [x] Task 10: 服务分析（ECharts）
   - [ ] SubTask 10.1: `views/analytics/AnalyticsView.vue`：范围切换（7d/30d/90d）、概览指标卡（工单总数/未关闭/平均首响/平均解决/`slaRate`/SLA 超时/AI 建议数/采纳率），比例 `null` 显示 `—`
   - [ ] SubTask 10.2: 趋势图（`bucket`/`total` 折线，日/周粒度切换）、分布图（状态/类型/优先级/部门切换）、SLA 卡（`closedCount/breachedCount/slaRate/avgFirstResponseMinutes/avgResolveHours`）、AI 指标卡（`suggestionCount/adoptedCount/adoptionRate/taskCount/taskSuccessRate/runCount/runSuccessRate`）
   - [ ] SubTask 10.3: ECharts 按需注册（`echarts/core` + Line/Bar/Pie + Grid/Tooltip/Legend + CanvasRenderer），`ResizeObserver` 自适应，`onUnmounted` 调用 `dispose`；空数组渲染空态而非空坐标轴假数据
   - [ ] 验证：`npm run type-check` 与 `npm run build`；真实数据下切换范围/维度图表联动更新
 
-- [ ] Task 11: 组织与权限
+- [x] Task 11: 组织与权限
   - [ ] SubTask 11.1: `views/system/TeamView.vue` 三个标签页（用户/部门/角色），按权限码分别启用；筛选条件与分页
   - [ ] SubTask 11.2: 用户：列表（用户名/姓名/部门/角色/状态/最后登录）、创建（用户名、姓名、密码 8–32 含字母数字、邮箱、手机、部门、职位、角色）、编辑、启用禁用确认、分配角色、重置密码（展示一次性密码并提示只显示一次）、删除确认（禁止删除自己）
   - [ ] SubTask 11.3: 部门：树形表格（名称/编码/负责人/排序/状态/创建子部门/编辑/删除），删除失败展示原因；负责人选择复用用户列表数据或允许为空
@@ -83,7 +83,7 @@
   - [ ] SubTask 11.5: 所有写操作二次确认；成功后刷新受影响列表（如修改用户角色后刷新角色用户数）
   - [ ] 验证：`npm run type-check`；用 admin 完成一次用户创建→改角色→禁用→重置密码链路
 
-- [ ] Task 12: 系统设置
+- [x] Task 12: 系统设置
   - [ ] SubTask 12.1: `views/system/SettingsView.vue` 配置标签页：按 `valueType` 渲染控件（BOOLEAN 开关 / NUMBER 数字 / STRING 输入 / JSON 多行），显示描述与更新时间
   - [ ] SubTask 12.2: 保存仅提交变更项 `items[{configKey,configValue,valueType}]`，成功后重新加载；失败展示原因并保留编辑状态
   - [ ] SubTask 12.3: 审计日志标签页：按动作、资源类型、操作人 ID、时间范围筛选并分页；表格展示时间/操作人/动作/资源/路径/结果；详情抽屉格式化 `detail` JSON 并展示 IP、`traceId`、错误信息
