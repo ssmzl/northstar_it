@@ -9,6 +9,11 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:local}
   jackson:
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      # 与 knowledge 上传的 20MB 业务上限对齐（Spring 默认 1MB，超限会在进入业务校验前失败）
+      max-file-size: 20MB
+      max-request-size: 25MB
   datasource:
     url: "${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3307/northstar_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}"
     username: ${SPRING_DATASOURCE_USERNAME:northstar}

@@ -14,4 +14,14 @@
   --red: #b44d4d;
   --radius: 10px;
   --shadow: 0 12px 36px rgba(26, 34, 42, 0.12);
+
+  /* 语义色：状态、提示与指标卡的统一来源 */
+  --success: var(--brand);
+  --warning: var(--amber);
+  --danger: var(--red);
+  --info: var(--blue);
+  --success-soft: var(--brand-soft);
+  --warning-soft: #fbf1e2;
+  --danger-soft: #fbeeee;
+  --info-soft: #eef3f9;
 }
