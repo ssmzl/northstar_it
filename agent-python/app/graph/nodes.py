@@ -457,7 +457,7 @@ class ChatGraphNodes:
     ) -> dict[str, Any]:
         answer = compose_mock_answer(question, hits, ticket_context)
         completion = estimate_tokens(answer)
-        return {
+        update: dict[str, Any] = {
             "answer": answer,
             "steps": [
                 _step(
@@ -470,6 +470,10 @@ class ChatGraphNodes:
             ],
             "token_usage": _usage_tokens(0, completion),
         }
+        if failed:
+            # 模型调用失败后答案由模板生成，不能把配置里的真实模型记为答案作者
+            update["model_name"] = MOCK_MODEL_NAME
+        return update
 
     def _build_answer_messages(self, state: ChatState) -> list[BaseMessage]:
         question = _collapse(state.get("question"))

@@ -94,3 +94,6 @@ Java（`backend-java`）：
 1. Phase 6：Java ↔ Python ↔ RabbitMQ ↔ 前端端到端联调，异常与恢复验证，Docker Compose 一键启动与部署。
 2. 补齐工单附件、`analytics:export`、死信消息管理端重放，并把 SLA 统计口径与工作台跳转参数对齐。
 3. 评估 Element Plus 按需引入与首屏拆包，补充前端关键交互测试。
+
+> 上述第 1、2 项已在 Phase 6 完成并在真实容器中回归，见
+> [0006-phase6-e2e-deployment.md](0006-phase6-e2e-deployment.md)。

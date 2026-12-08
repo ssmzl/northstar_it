@@ -105,10 +105,8 @@ public class TicketAiConsumer {
             log.info("AI 任务状态不可执行，跳过 taskId={} status={}", taskId, task.getStatus());
             return;
         }
-        if (ticketAiService.findRecentUnadoptedClassifyTaskId(task.getBizId()) != null) {
-            log.info("工单已有未采纳的 AI 建议，跳过重复生成 taskId={} ticketId={}", taskId, task.getBizId());
-            return;
-        }
+        // 显式触发（用户点击“AI 分析”）必须执行：去重只用于 ticket.created 自动预生成，
+        // 否则在自动建议生成后 1 小时内的手动分析会被静默丢弃，任务永久停留在 PENDING。
         executeTask(task);
     }
 

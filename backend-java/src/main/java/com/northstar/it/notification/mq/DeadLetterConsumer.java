@@ -8,12 +8,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
 /**
  * 死信消费者：把死信消息落库，供管理端查看与重放，不修改任何业务数据。
+ *
+ * <p>由 {@link RabbitMqConfig#deadLetterListenerContainer} 以原生 {@code MessageListener} 方式注册，
+ * 不走 Jackson 消息转换：进入死信队列的报文可能本身就不是合法 JSON，转换失败会导致
+ * 处理逻辑根本不被执行。这里只读取原始字节与消息头。
  *
  * <p>注意：这里不能向外抛异常。死信队列本身没有下一级死信交换机，
  * 抛异常会触发容器重试并重新投递回同一队列，形成无限循环。
@@ -38,8 +40,7 @@ public class DeadLetterConsumer {
         this.objectMapper = objectMapper;
     }
 
-    @RabbitListener(queues = RabbitMqConfig.DEAD_QUEUE)
-    public void onDeadLetter(@Payload Message message) {
+    public void onDeadLetter(Message message) {
         MessageProperties properties = message.getMessageProperties();
         // RepublishMessageRecoverer 会把原始交换机与路由键透传到 x-original-*，优先使用
         String exchange = firstText(header(properties, HEADER_ORIGINAL_EXCHANGE),

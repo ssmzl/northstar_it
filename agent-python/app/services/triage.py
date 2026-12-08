@@ -165,9 +165,11 @@ class TriageService:
         self, result: TriageResult, started: float, *, degraded: bool
     ) -> TriageOutcome:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
+        # 降级结果来自规则兜底，不能标成配置里的真实模型
+        model_name = MOCK_MODEL_NAME if degraded else self._model_name
         return TriageOutcome(
             result=result,
-            model_name=self._model_name,
+            model_name=model_name,
             latency_ms=latency_ms,
             degraded=degraded,
         )

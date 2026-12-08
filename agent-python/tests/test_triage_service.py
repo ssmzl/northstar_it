@@ -148,7 +148,8 @@ def test_service_falls_back_when_model_output_has_invalid_enum() -> None:
 
     expected = rule_based_triage("VPN 连不上", "网络超时")
     assert outcome.degraded is True
-    assert outcome.model_name == "triage-test-model"
+    # 降级结果由规则兜底产生，模型名标记为 mock，避免冒用真实模型
+    assert outcome.model_name == "mock"
     assert outcome.result.suggested_type == expected.suggested_type
     assert outcome.result.suggested_priority == expected.suggested_priority
 

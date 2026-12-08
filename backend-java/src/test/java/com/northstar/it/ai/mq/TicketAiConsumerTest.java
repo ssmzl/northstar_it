@@ -107,7 +107,6 @@ class TicketAiConsumerTest {
         when(consumeLogService.tryStart(anyString(), eq(GROUP), anyString())).thenReturn(true);
         AiTask task = task(52L, "PENDING");
         when(taskService.findById(52L)).thenReturn(task);
-        when(ticketAiService.findRecentUnadoptedClassifyTaskId(TICKET_ID)).thenReturn(null);
         EventEnvelope event = requestedEvent(52L);
 
         consumer.onTicketAiEvent(event);
@@ -130,16 +129,16 @@ class TicketAiConsumerTest {
     }
 
     @Test
-    void requestedEventSkipsWhenSuggestionAlreadyGenerated() {
+    void requestedEventExecutesEvenWhenSuggestionAlreadyGenerated() {
         when(consumeLogService.tryStart(anyString(), eq(GROUP), anyString())).thenReturn(true);
         AiTask task = task(53L, "FAILED");
         when(taskService.findById(53L)).thenReturn(task);
-        when(ticketAiService.findRecentUnadoptedClassifyTaskId(TICKET_ID)).thenReturn(91L);
+        // 自动预生成可能已经产出未采纳建议，但显式手动分析仍必须执行，避免任务永久 PENDING
         EventEnvelope event = requestedEvent(53L);
 
         consumer.onTicketAiEvent(event);
 
-        verify(ticketAiService, never()).executeTriage(any());
+        verify(ticketAiService).executeTriage(task);
         verify(consumeLogService).markSuccess(event.getMessageId(), GROUP);
     }
 
@@ -148,7 +147,6 @@ class TicketAiConsumerTest {
         when(consumeLogService.tryStart(anyString(), eq(GROUP), anyString())).thenReturn(true);
         AiTask task = task(54L, "PENDING");
         when(taskService.findById(54L)).thenReturn(task);
-        when(ticketAiService.findRecentUnadoptedClassifyTaskId(TICKET_ID)).thenReturn(null);
         doThrow(new BizException(ErrorCode.AI_UNAVAILABLE, "AI 服务暂不可用"))
                 .when(ticketAiService).executeTriage(task);
         EventEnvelope event = requestedEvent(54L);
@@ -164,7 +162,6 @@ class TicketAiConsumerTest {
         when(consumeLogService.tryStart(anyString(), eq(GROUP), anyString())).thenReturn(true);
         AiTask task = task(55L, "PENDING");
         when(taskService.findById(55L)).thenReturn(task);
-        when(ticketAiService.findRecentUnadoptedClassifyTaskId(TICKET_ID)).thenReturn(null);
         doThrow(new BizException(ErrorCode.BUSINESS_RULE_VIOLATION, "建议已存在"))
                 .when(ticketAiService).executeTriage(task);
         EventEnvelope event = requestedEvent(55L);

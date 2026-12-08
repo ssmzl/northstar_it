@@ -488,6 +488,8 @@ flowchart LR
   - `PROCESSING` 且 5 分钟内 → ack 跳过（视为重复投递）。
   - `PROCESSING` 超过 5 分钟 → 视为上次消费进程异常，允许重新执行。
 - 死信消息保留原始 `messageId` 与路由键，管理端可查看并提供重放入口（Phase 3 实现）。
+- 死信消费者用原生 `MessageListener` 读取原始报文，不经 Jackson 转换（死信报文可能不是合法 JSON）；
+  死信队列自身的消费失败不再转发回死信交换机，避免 `dead.q → dlx → dead.q` 无限重投。
 - 监控指标：队列堆积、消费失败数、死信数，写入日志与管理端展示，不虚构数值。
 
 ## 10. 定时任务
@@ -537,30 +539,41 @@ flowchart LR
 
 ## 14. 部署拓扑
 
+Phase 6 起 Java / Python / 前端均由 Docker Compose 一键编排，容器之间通过服务名互联。
+
 ```mermaid
 flowchart TB
-    Browser["浏览器"] -->|5173 / 80| FE["frontend"]
-    FE -->|8080| BE["backend-java"]
-    BE --> DB[("mysql:3307→3306")]
+    Browser["浏览器"] -->|5173| FE["frontend（Nginx）"]
+    FE -->|/api 反向代理| BE["backend-java:8080"]
+    BE --> DB[("mysql:3306")]
     BE --> RD[("redis:6379")]
     BE --> MQ[["rabbitmq:5672"]]
     BE --> PY["agent-python:8000"]
     PY --> QD[("qdrant:6333")]
     PY -->|HTTPS| LLM["模型服务（可选）"]
     PY -->|内部 API| BE
+    BE --- VOL[("uploads 命名卷")]
 ```
 
 | 服务 | 宿主端口 | 容器端口 | 说明 |
 | --- | --- | --- | --- |
-| frontend | 5173（开发）/ 80（构建） | 5173 / 80 | 仅此端口面向用户 |
-| backend-java | 8080 | 8080 | REST API |
-| agent-python | 8000 | 8000 | 仅供 Java 调用 |
+| frontend | 5173 | 80 | Nginx 托管 SPA 并把 `/api` 代理到 `backend-java:8080` |
+| backend-java | 8080 | 8080 | REST API，健康检查 `/api/v1/health` |
+| agent-python | 8000 | 8000 | 仅供 Java 调用，健康检查 `/health` |
 | mysql | 3307 | 3306 | 持久化 volume；宿主 3306 易被本机已有 MySQL 占用 |
 | redis | 6379 | 6379 | 持久化 volume |
 | rabbitmq | 5672 / 15672 | 5672 / 15672 | 管理界面仅本地 |
 | qdrant | 6333 / 6334 | 6333 / 6334 | 持久化 volume |
 
-所有端口通过 `.env` 覆盖，不散落在代码中。Compose 使用 `depends_on` + healthcheck 控制启动顺序。
+所有端口通过 `.env` 覆盖，不散落在代码中。Compose 使用 `depends_on` + healthcheck 控制启动顺序：
+`mysql/redis/rabbitmq` 健康 → `backend-java` → `frontend`；`agent-python` 只依赖 `qdrant` 与 Java 启动，
+不阻塞 Java 对外服务，Java 在 Python 不可用时返回 `50301` 而不是拖垮工单主流程。
+
+- 知识文档与工单附件共用 `uploads` 命名卷（挂载到 `/app/data/uploads`）；数据库与向量库各自独立持久化。
+- 镜像构建：Java 多阶段（Maven → JRE Alpine），Python 直装依赖，前端 Node 构建后由 Nginx 托管；
+  Java 构建支持可选 `MAVEN_MIRROR_URL`，国内网络可显著缩短依赖下载时间。
+- 容器内以非 root 用户运行，`UPLOAD_ROOT` 与外部地址（`PYTHON_BASE_URL`、`JAVA_INTERNAL_BASE_URL` 等）
+  由 Compose 注入为服务名，`.env` 中面向宿主机的 localhost 地址不会带进容器。
 
 ## 15. 关键取舍
 

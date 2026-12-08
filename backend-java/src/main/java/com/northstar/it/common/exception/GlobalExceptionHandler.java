@@ -15,6 +15,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -75,6 +76,17 @@ public class GlobalExceptionHandler {
         log.warn("唯一约束冲突: {}", ex.getMessage());
         return ResponseEntity.status(ErrorCode.DUPLICATE_KEY.getHttpStatus())
                 .body(Result.failure(ErrorCode.DUPLICATE_KEY));
+    }
+
+    /**
+     * 超过 Spring multipart 上限时容器会先于业务校验失败，必须转成可读的参数错误，
+     * 否则上传大文件只会得到 50000「系统内部错误」。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        log.warn("上传内容超过服务端上限: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.PARAM_INVALID.getHttpStatus())
+                .body(Result.failure(ErrorCode.PARAM_INVALID, "上传文件超过服务端大小限制，请压缩或拆分后重试"));
     }
 
     @ExceptionHandler(Exception.class)
