@@ -89,7 +89,7 @@
   - [ ] SubTask 12.3: 审计日志标签页：按动作、资源类型、操作人 ID、时间范围筛选并分页；表格展示时间/操作人/动作/资源/路径/结果；详情抽屉格式化 `detail` JSON 并展示 IP、`traceId`、错误信息
   - [ ] 验证：`npm run type-check`；修改一个配置后重新加载生效；审计日志筛选与详情可用
 
-- [ ] Task 13: 文档同步与端到端联调
+- [x] Task 13: 文档同步与端到端联调
   - [ ] SubTask 13.1: 新增 `docs/decisions/0005-phase5-frontend.md`：页面范围、API 层设计、SSE 实现方式、权限与 allowedActions 策略、ECharts 引入、multipart 修复、验证记录与已知限制
   - [ ] SubTask 13.2: 更新 `README.md`：Phase 5 完成状态、页面清单、演示账号与角色可见菜单、前端启动命令、联调步骤、已知遗留
   - [ ] SubTask 13.3: 运行 `npm run type-check` 与 `npm run build`（frontend）、`mvn -q test`（backend-java）确认无回归

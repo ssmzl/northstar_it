@@ -4,7 +4,41 @@
 
 ## 当前状态
 
-**Phase 0（仓库勘察）、Phase 1（需求 / 架构 / 数据库 / API 设计）、Phase 2（基础设施与三端工程骨架）、Phase 3（Java 核心业务）、Phase 4（Python RAG 与 Agent）已完成，下一步进入 Phase 5 前端业务页面。**
+**Phase 0（仓库勘察）、Phase 1（需求 / 架构 / 数据库 / API 设计）、Phase 2（基础设施与三端工程骨架）、Phase 3（Java 核心业务）、Phase 4（Python RAG 与 Agent）、Phase 5（前端业务页面）已完成，下一步进入 Phase 6 端到端联调、测试与部署。**
+
+Phase 5 已实现（前端）：登录与鉴权链路、工作台、工单列表与详情、知识库、AI 助手（SSE 流式）、Agent 工作流与运行记录、组织与权限、服务分析（ECharts）与系统设置共 9 个业务页面，全部连接真实接口，不再使用原型模拟数据。
+
+| 页面 / 能力 | 实现内容 |
+| --- | --- |
+| 认证 | 登录页、JWT 存取、`/auth/me` 权限加载、访问令牌过期单飞刷新并重放一次、退出登录、修改密码；侧边栏菜单按权限码过滤，路由守卫无令牌跳登录、权限不足回工作台 |
+| 工作台 | 指标卡与最近工单、通知面板；后端返回 `null` 的字段不渲染数字，不补 0 |
+| 工单中心 | 列表多条件筛选与分页、创建工单、详情按后端 `allowedActions` 渲染动作、评论（内部评论按权限）、历史、AI 建议轮询与采纳 |
+| 知识库 | 分类树、上传（扩展名 / 大小前置校验）、解析状态轮询、启停 / 重解析 / 删除、检索调试 |
+| AI 助手 | 会话列表、多轮问答、`fetch` + `ReadableStream` 消费 SSE、引用来源、停止生成、降级提示 |
+| Agent 工作流 | 工作流列表与状态维护、触发运行、运行记录与节点步骤 |
+| 组织与权限 / 系统设置 | 用户 / 部门 / 角色三个标签页；按类型渲染的系统配置、审计日志筛选与详情 |
+| 服务分析 | 7d / 30d / 90d 与 day / week 切换，趋势、分布、SLA、AI 指标 4 个 ECharts 图表；比例为 `null` 显示「—」，无数据显示空态 |
+
+Phase 5 的范围、关键决策与遗留问题见 [0005-phase5-frontend.md](docs/decisions/0005-phase5-frontend.md)；验证记录见下节。本阶段未改动后端业务逻辑与接口契约，后端仅新增 multipart 上限配置。
+
+### Phase 5 验证记录（2026-12-08）
+
+本地前端 `5173`、Java `8080`、Python `8000`，LLM 与 Embedding 均为 mock，Qdrant 可达；未使用演示数据：
+
+| 项目 | 验证方式与结果 |
+| --- | --- |
+| 类型检查与构建 | `npm run type-check` 通过；`npm run build` 通过（Vite 7.3.8），主包约 1.27 MB、`AnalyticsView` chunk 约 570 KB，gzip 后约 412 KB / 195 KB，构建给出 >500 KB 体积提示 |
+| Java 回归 | `mvn -q test` 通过，33 个测试类 / 171 个用例、0 失败 0 错误（本阶段后端仅新增 multipart 配置） |
+| 工作台与工单 | `admin` 登录后显示 5 张指标卡与最近工单；创建 `INC-202612-0012`，详情显示「领取 / 分派 / 驳回 / 撤销 / 编辑」动作按钮 |
+| AI 助手 | 流式问答可见增量文本与引用标签（引用《企业 VPN 使用与故障排查》等），`POST /ai/conversations/{id}/messages/stream` 返回 200 |
+| 知识库 | 检索「VPN 连接不上」返回 4 条带分数与片段的结果 |
+| Agent 工作流 | 触发 `it_chat` 得 `RUN-20261208-0003`，详情显示 `intent` / `retrieve` / `answer` / `finalize` 4 条节点 |
+| 服务分析 | 趋势、分布、SLA 环形、AI 指标共 4 个图表 canvas 正常渲染 |
+| 组织与权限 / 系统设置 | 用户 5、角色 3、部门 4 加载正常；系统配置 6 项、审计日志 20 条加载正常 |
+| 权限体验 | `chensy` 侧边栏仅工作台 / 工单管理 / 知识库 / AI 助手，工单列表仅本人数据，详情无「内部评论」选项 |
+| 工程师链路 | `zhouqm` 领取 `INC-202612-0012` → `PENDING_PROCESS`，受理 → `PROCESSING`，提交方案 → `PENDING_CONFIRM`（API 验证） |
+
+未验证 / 未实现：工单附件上传下载（后端未实现）、`analytics:export` 导出、前端自动化测试、移动端真机、真实模型服务（本次全程 mock）。
 
 Phase 4 已实现（Java + Python）：
 
@@ -72,12 +106,13 @@ Phase 3 已实际验证（本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ
 | [V3__seed_ai.sql](backend-java/src/main/resources/db/migration/V3__seed_ai.sql) | 内置工作流 `it_chat` / `it_triage` 与知识分类（Flyway V3） |
 | [0003-phase3-java-core.md](docs/decisions/0003-phase3-java-core.md) | Phase 3 范围、关键决策与验证记录 |
 | [0004-phase4-python-rag-agent.md](docs/decisions/0004-phase4-python-rag-agent.md) | Phase 4 范围、关键决策、契约差异与验证记录 |
+| [0005-phase5-frontend.md](docs/decisions/0005-phase5-frontend.md) | Phase 5 页面与路由、关键决策、验证记录与已知限制 |
 
 ## 技术栈（已锁定版本）
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.x、Element Plus 2.14（ECharts 在 Phase 5 引入） |
+| 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.22、Element Plus 2.14（全量引入）、ECharts 6.1（按需注册）、@element-plus/icons-vue 2.3.2（全局注册） |
 | Java 后端 | JDK 17、Spring Boot 3.5.16、Spring Security、JJWT 0.12、MyBatis-Plus 3.5.19、MySQL 8.4、Redis 7.4、RabbitMQ 4.3、Flyway |
 | Python Agent | Python 3.12、FastAPI、pydantic-settings、LangGraph、langchain-core、langchain-openai、qdrant-client、pypdf、python-docx |
 | 部署 | Docker Compose（Phase 2 编排 MySQL、Redis、RabbitMQ、Qdrant；应用容器在 Phase 6 补齐） |
@@ -91,7 +126,7 @@ Northstar/
 ├── docs/                # 需求、架构、数据库、API 契约与 ADR
 ├── backend-java/        # Spring Boot 服务（含 Flyway 迁移脚本）
 ├── agent-python/        # FastAPI 服务
-├── frontend/            # Vue 3 前端
+├── frontend/            # Vue 3 前端（src/api 接口层、src/stores、src/components/common、src/views 页面）
 └── 页面原型/             # 既有交互稿，只读参考
 ```
 
@@ -146,6 +181,7 @@ cd frontend
 npm install
 npm run dev
 # http://localhost:5173 ，/api 由 Vite 代理到 http://localhost:8080
+# 依赖已含 ECharts 6.1，无需额外安装；类型检查与生产构建：npm run type-check / npm run build
 ```
 
 注意：本机 3306 已被本地 MySQL 9.5 占用，因此 Compose 的 MySQL 宿主端口默认映射为 **3307**（容器内仍是 3306）。`SPRING_DATASOURCE_URL` 默认也指向 `localhost:3307`，无需额外修改。
@@ -164,6 +200,14 @@ Mock 模式：`.env` 保持 `LLM_PROVIDER=mock`、`EMBEDDING_PROVIDER=mock` 时�
 | `zhouqm` | IT 服务工程师 | 信息技术部 | 查看待分派池、受理与解决工单 |
 | `wangln` | IT 服务工程师 | 信息技术部 | 第二个可分配工程师 |
 | `chensy` | 普通员工 | 研发中心 | 提交、确认、重开本人工单 |
+
+各角色可见菜单由 `/auth/me` 返回的 `permissions` 决定（仅影响体验，权限仍由后端逐接口校验）：
+
+| 账号 | 可见菜单 |
+| --- | --- |
+| `admin` | 工作台、工单管理、知识库、AI 助手、Agent 工作流、组织与权限、服务分析、系统设置（全部 8 项） |
+| `zhouqm` / `wangln` | 工作台、工单管理、知识库、AI 助手、Agent 工作流、服务分析；无「组织与权限」「系统设置」 |
+| `chensy` | 工作台、工单管理、知识库、AI 助手；工单列表仅本人数据，详情无「内部评论」选项 |
 
 ## Phase 4 演示流程
 
@@ -184,16 +228,24 @@ Mock 模式：`.env` 保持 `LLM_PROVIDER=mock`、`EMBEDDING_PROVIDER=mock` 时�
 - 真实模型（`LLM_PROVIDER` / `EMBEDDING_PROVIDER = openai_compatible`）未使用真实 Key 做端到端验证，当前验证与测试均基于 Mock 模型与 Mock Embedding。
 - SSE 的客户端断开、上游超时与错误事件顺序只有单元测试覆盖，未做网络抖动与长时间压测。
 - MCP Server、多 Agent 协作、人工审批节点未实现（按需再引入，不为展示技术名词而引入）。
-- 前端仍是原型页面，知识库 / AI 助手 / Agent 运行记录 / 服务分析页面在 Phase 5 接入真实接口。
-- 工单附件上传下载未实现。
+- 工单附件上传下载未实现，工单详情无可用的附件入口。
+- `analytics:export` 导出未实现，服务分析页未提供导出按钮。
+- 前端无自动化测试（未引入 Vitest / Playwright），Phase 5 验收以 `vue-tsc` 类型检查、`vite build` 与浏览器联调为准。
+- 对话触发的 Agent 运行（`bizType=CONVERSATION`）后端不落节点步骤，运行详情显示「暂无节点步骤」；工作流触发的运行正常记录 4 个节点。
+- 工作台 SLA 指标卡跳转仅带 `slaStatus=AT_RISK`，后端统计口径包含 `BREACHED`，两处口径未完全对齐。
+- 后端 `UserUpdateRequest` 的空邮箱 / 空部门与 `DepartmentUpdateRequest` 的空负责人会被忽略，前端无法清空这些字段。
+- 后端更新用户状态未校验「不能禁用自己 / 最后一名管理员」，前端仅拦截了禁用自己。
+- AI 消息不持久化 `degraded` 标记，刷新页面后降级提示会丢失；分布接口 `status` / `type` / `priority` 的 `label` 仍返回枚举原值，由前端字典兜底为中文。
 - 死信消息目前由消费者记录日志，管理端查看与重放入口未实现。
 - SLA 扫描、自动确认与自动归档用加速调度验证过逻辑，未按生产默认间隔做长时间等待验证。
 - MySQL 8.4.13 尚未真机验证（Docker Hub 不可达），当前 DDL 已在 MySQL 8.0.46 执行通过；网络恢复后建议用默认镜像再跑一次 Flyway。
-- Element Plus 当前为全量引入，首屏 JS 约 1.0 MB，Phase 5 改为按需引入。
+- Element Plus 仍为全量引入，首屏包体偏大（构建出现 >500 KB chunk 提示），Phase 6 评估按需引入与首屏拆包。
+- 移动端仅做响应式适配，未做真机验证。
 - 未引入 Spotless / ArchUnit（ADR-0002 P7 选择 Phase 3 视情况再定）。
 - Java / Python / 前端容器编排与环境变量文件注入在 Phase 6 补充。
 
 ## 下一步
 
-1. Phase 5：前端业务页面接入真实接口（工单、知识库、AI 助手与 SSE、Agent 运行记录、服务分析）。
-2. Phase 6：端到端联调、测试、Docker Compose 一键启动与部署。
+1. Phase 6：Java ↔ Python ↔ RabbitMQ ↔ 前端端到端联调，鉴权 / 越权 / 重复消息 / 异常重试 / 模型超时 / 检索无结果等异常路径测试，Docker Compose 一键启动与部署。
+2. 补齐工单附件、`analytics:export`、死信消息管理端重放，并对齐工作台 SLA 跳转参数与后端统计口径。
+3. 评估 Element Plus 按需引入与首屏拆包，补关键交互的前端测试，并用真实模型跑一次端到端验证。
