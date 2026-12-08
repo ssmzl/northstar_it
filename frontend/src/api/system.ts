@@ -4,6 +4,8 @@ import type {
   AuditQuery,
   ConfigItemPayload,
   ConfigVO,
+  DeadLetterMessageVO,
+  DeadLetterQuery,
   DepartmentCreatePayload,
   DepartmentNodeVO,
   DepartmentUpdatePayload,
@@ -141,4 +143,23 @@ export function updateConfigs(items: ConfigItemPayload[]): Promise<void> {
 /** 审计日志分页 */
 export function fetchAuditLogs(query: AuditQuery): Promise<PageResult<AuditLogVO>> {
   return get<PageResult<AuditLogVO>>('/system/audit-logs', query)
+}
+
+/* ------------------------------ 死信消息 ------------------------------ */
+
+/** 死信消息分页 */
+export function fetchDeadLetters(
+  query: DeadLetterQuery,
+): Promise<PageResult<DeadLetterMessageVO>> {
+  return get<PageResult<DeadLetterMessageVO>>('/system/mq/dead-letters', query)
+}
+
+/** 重放死信消息：按原始路由键重新投递 */
+export function replayDeadLetter(id: number): Promise<DeadLetterMessageVO> {
+  return post<DeadLetterMessageVO>(`/system/mq/dead-letters/${id}/replay`)
+}
+
+/** 忽略死信消息 */
+export function ignoreDeadLetter(id: number): Promise<DeadLetterMessageVO> {
+  return post<DeadLetterMessageVO>(`/system/mq/dead-letters/${id}/ignore`)
 }

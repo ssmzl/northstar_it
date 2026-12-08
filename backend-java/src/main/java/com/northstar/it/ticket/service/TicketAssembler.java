@@ -1,16 +1,18 @@
 package com.northstar.it.ticket.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.northstar.it.common.security.LoginUser;
 import com.northstar.it.system.department.entity.SysDepartment;
 import com.northstar.it.system.department.mapper.SysDepartmentMapper;
 import com.northstar.it.system.user.entity.SysUser;
 import com.northstar.it.system.user.mapper.SysUserMapper;
+import com.northstar.it.ticket.domain.TicketSlaCriteria;
 import com.northstar.it.ticket.entity.SysTicket;
-import com.northstar.it.ticket.enums.TicketStatus;
+import com.northstar.it.ticket.entity.SysTicketAttachment;
+import com.northstar.it.ticket.mapper.SysTicketAttachmentMapper;
 import com.northstar.it.ticket.vo.TicketDetailVO;
 import com.northstar.it.ticket.vo.TicketListItemVO;
-import java.time.Duration;
-import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,21 +29,25 @@ public class TicketAssembler {
 
     private final SysUserMapper userMapper;
     private final SysDepartmentMapper departmentMapper;
+    private final SysTicketAttachmentMapper attachmentMapper;
     private final TicketActionPolicy actionPolicy;
 
     public TicketAssembler(SysUserMapper userMapper, SysDepartmentMapper departmentMapper,
-            TicketActionPolicy actionPolicy) {
+            SysTicketAttachmentMapper attachmentMapper, TicketActionPolicy actionPolicy) {
         this.userMapper = userMapper;
         this.departmentMapper = departmentMapper;
+        this.attachmentMapper = attachmentMapper;
         this.actionPolicy = actionPolicy;
     }
 
     public TicketDetailVO toDetail(SysTicket ticket, LoginUser viewer) {
+        List<SysTicketAttachment> attachments = loadAttachments(ticket.getId());
         Set<Long> userIds = new LinkedHashSet<>();
         userIds.add(ticket.getApplicantId());
         if (ticket.getAssigneeId() != null) {
             userIds.add(ticket.getAssigneeId());
         }
+        attachments.forEach(item -> userIds.add(item.getUploaderId()));
         Map<Long, SysUser> users = loadUsers(userIds);
         Map<Long, String> departmentNames = loadDepartmentNames(ticket.getDepartmentId() == null
                 ? Set.of() : Set.of(ticket.getDepartmentId()));
@@ -75,6 +81,7 @@ public class TicketAssembler {
         vo.setResolveDueAt(ticket.getResolveDueAt());
         vo.setSlaStatus(slaStatus(ticket));
         vo.setReopenCount(ticket.getReopenCount());
+        vo.setAttachments(toAttachmentVOs(ticket, attachments, users, viewer));
         vo.setAllowedActions(actionPolicy.allowedActions(ticket, viewer));
         vo.setVersion(ticket.getVersion());
         vo.setCreatedAt(ticket.getCreatedAt());
@@ -120,31 +127,7 @@ public class TicketAssembler {
     }
 
     public String slaStatus(SysTicket ticket) {
-        if (ticket.getStatus() == null) {
-            return "NORMAL";
-        }
-        TicketStatus status = TicketStatus.valueOf(ticket.getStatus());
-        if (status == TicketStatus.CLOSED || status == TicketStatus.CANCELLED) {
-            return ticket.getSlaBreached() != null && ticket.getSlaBreached() == 1 ? "BREACHED" : "NORMAL";
-        }
-        if (ticket.getSlaBreached() != null && ticket.getSlaBreached() == 1) {
-            return "BREACHED";
-        }
-        LocalDateTime dueAt = ticket.getResolveDueAt();
-        if (dueAt == null) {
-            return "NORMAL";
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (now.isAfter(dueAt)) {
-            return "BREACHED";
-        }
-        LocalDateTime createdAt = ticket.getCreatedAt() == null ? now : ticket.getCreatedAt();
-        long totalSeconds = Duration.between(createdAt, dueAt).getSeconds();
-        long remainingSeconds = Duration.between(now, dueAt).getSeconds();
-        if (totalSeconds > 0 && remainingSeconds < totalSeconds * 0.2) {
-            return "AT_RISK";
-        }
-        return "NORMAL";
+        return TicketSlaCriteria.statusOf(ticket);
     }
 
     private Map<Long, SysUser> loadUsers(Set<Long> userIds) {
@@ -162,5 +145,30 @@ public class TicketAssembler {
         return departmentMapper.selectBatchIds(departmentIds).stream()
                 .collect(Collectors.toMap(SysDepartment::getId, SysDepartment::getName,
                         (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private List<SysTicketAttachment> loadAttachments(Long ticketId) {
+        if (ticketId == null) {
+            return List.of();
+        }
+        return attachmentMapper.selectList(Wrappers.<SysTicketAttachment>lambdaQuery()
+                .eq(SysTicketAttachment::getTicketId, ticketId)
+                .orderByAsc(SysTicketAttachment::getId));
+    }
+
+    /**
+     * 附件是否可删除由服务端计算，前端不自行推断。
+     */
+    private List<TicketDetailVO.Attachment> toAttachmentVOs(SysTicket ticket,
+            List<SysTicketAttachment> attachments, Map<Long, SysUser> users, LoginUser viewer) {
+        List<TicketDetailVO.Attachment> result = new ArrayList<>(attachments.size());
+        for (SysTicketAttachment item : attachments) {
+            SysUser uploader = users.get(item.getUploaderId());
+            result.add(new TicketDetailVO.Attachment(item.getId(), item.getOriginalName(),
+                    item.getFileSize(), item.getContentType(), item.getUploaderId(),
+                    uploader == null ? null : uploader.getRealName(), item.getCreatedAt(),
+                    actionPolicy.canDeleteAttachment(ticket, item.getUploaderId(), viewer)));
+        }
+        return result;
     }
 }

@@ -21,4 +21,15 @@ public interface AnalyticsService {
     AiMetricsVO aiMetrics(String range);
 
     DashboardSummaryVO dashboard();
+
+    /**
+     * 导出聚合指标 CSV（不含工单明细，避免通过导出绕过列表的数据范围限制）。
+     */
+    ExportFile exportCsv(String range);
+
+    /**
+     * 导出结果：文件名 + 文件内容（含 UTF-8 BOM，便于 Excel 直接打开）。
+     */
+    record ExportFile(String fileName, String content) {
+    }
 }

@@ -85,7 +85,10 @@ const router = createRouter({
           path: 'settings',
           name: 'settings',
           component: () => import('@/views/system/SettingsView.vue'),
-          meta: { title: '系统设置', permissions: ['system:config:manage', 'system:audit:read'] },
+          meta: {
+            title: '系统设置',
+            permissions: ['system:config:manage', 'system:audit:read', 'system:mq:manage'],
+          },
         },
       ],
     },

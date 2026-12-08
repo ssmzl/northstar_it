@@ -6,11 +6,13 @@ import type { EChartsCoreOption, EChartsType } from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Download, Refresh } from '@element-plus/icons-vue'
 
 import MetricCard from '@/components/common/MetricCard.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import {
+  exportAnalytics,
   fetchAiMetrics,
   fetchDistribution,
   fetchOverview,
@@ -18,6 +20,7 @@ import {
   fetchTrend,
 } from '@/api/analytics'
 import { errorMessageOf } from '@/api/error'
+import { saveBlob } from '@/api/http'
 import type {
   AiMetricsVO,
   AnalyticsOverviewVO,
@@ -26,12 +29,14 @@ import type {
   TrendPointVO,
 } from '@/api/types'
 import {
+  PERMISSIONS,
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
   TICKET_TYPE_OPTIONS,
   labelOf,
   type Option,
 } from '@/constants/enums'
+import { useAuthStore } from '@/stores/auth'
 import { formatPercent } from '@/utils/format'
 
 /** ECharts 按需引入：折线 / 柱状 / 饼图 + 网格、提示、图例 + Canvas 渲染器 */
@@ -745,6 +750,29 @@ async function loadAll(isRefresh = false): Promise<void> {
   syncAllCharts()
 }
 
+/* ============================ 导出 ============================ */
+
+const auth = useAuthStore()
+const canExport = computed(() => auth.has(PERMISSIONS.analyticsExport))
+const exporting = ref(false)
+
+/** 导出当前统计区间的聚合指标 CSV，需要 analytics:export 权限 */
+async function handleExport() {
+  if (exporting.value) {
+    return
+  }
+  exporting.value = true
+  try {
+    const file = await exportAnalytics(range.value)
+    saveBlob(file.blob, file.fileName)
+    ElMessage.success('导出成功')
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '导出失败，请稍后重试'))
+  } finally {
+    exporting.value = false
+  }
+}
+
 watch(range, () => {
   void loadAll()
 })
@@ -783,6 +811,16 @@ onBeforeUnmount(() => {
       <el-button :loading="refreshing" :disabled="initialLoading" @click="loadAll(true)">
         <el-icon><Refresh /></el-icon>
         刷新
+      </el-button>
+      <el-button
+        v-if="canExport"
+        type="primary"
+        :loading="exporting"
+        :disabled="initialLoading"
+        @click="handleExport"
+      >
+        <el-icon><Download /></el-icon>
+        导出 CSV
       </el-button>
     </template>
   </PageHeader>

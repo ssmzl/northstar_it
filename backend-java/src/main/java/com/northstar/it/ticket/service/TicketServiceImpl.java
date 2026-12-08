@@ -18,6 +18,7 @@ import com.northstar.it.system.user.mapper.SysUserMapper;
 import com.northstar.it.ticket.domain.SlaCalculator;
 import com.northstar.it.ticket.domain.TicketDataScopeResolver;
 import com.northstar.it.ticket.domain.TicketNoGenerator;
+import com.northstar.it.ticket.domain.TicketSlaCriteria;
 import com.northstar.it.ticket.dto.TicketCreateRequest;
 import com.northstar.it.ticket.dto.TicketQuery;
 import com.northstar.it.ticket.dto.TicketUpdateRequest;
@@ -187,21 +188,8 @@ public class TicketServiceImpl implements TicketService {
     }
 
     private void applySlaFilter(QueryWrapper<SysTicket> wrapper, String slaStatus) {
-        if (slaStatus == null || slaStatus.isBlank()) {
-            return;
-        }
-        switch (slaStatus.toUpperCase()) {
-            case "BREACHED" -> wrapper.and(condition -> condition
-                    .eq("sla_breached", 1)
-                    .or()
-                    .apply("(resolve_due_at IS NOT NULL AND resolve_due_at < NOW())"));
-            case "AT_RISK" -> wrapper.eq("sla_breached", 0)
-                    .apply("resolve_due_at IS NOT NULL AND resolve_due_at >= NOW()")
-                    .apply("resolve_due_at < DATE_ADD(NOW(), INTERVAL (TIMESTAMPDIFF(SECOND, created_at, resolve_due_at) * 0.2) SECOND)");
-            case "NORMAL" -> wrapper.eq("sla_breached", 0)
-                    .apply("(resolve_due_at IS NULL OR resolve_due_at > DATE_ADD(NOW(), INTERVAL (TIMESTAMPDIFF(SECOND, created_at, resolve_due_at) * 0.2) SECOND))");
-            default -> throw new BizException(ErrorCode.PARAM_INVALID, "slaStatus 取值非法");
-        }
+        // 口径统一定义在 TicketSlaCriteria，工作台指标卡使用同一套条件
+        TicketSlaCriteria.apply(wrapper, slaStatus);
     }
 
     private void applySort(QueryWrapper<SysTicket> wrapper, String sortBy, String sortOrder) {

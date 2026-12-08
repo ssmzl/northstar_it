@@ -89,9 +89,10 @@ const metrics = computed<MetricItem[]>(() => {
       key: 'slaAtRisk',
       label: 'SLA 临期 / 超时',
       value: data.slaAtRisk,
-      hint: '需优先处理',
+      hint: '未关闭且临期或已超时',
       tone: 'danger',
-      to: '/tickets?slaStatus=AT_RISK',
+      // ATTENTION 与后端 slaAtRisk 使用同一套条件，点进去的条数与卡片数字一致
+      to: '/tickets?slaStatus=ATTENTION',
     },
   ]
   return candidates.filter((item): item is MetricItem => item.value !== null)

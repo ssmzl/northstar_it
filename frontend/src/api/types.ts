@@ -254,6 +254,33 @@ export interface AuditQuery {
   pageSize?: number
 }
 
+/* ============================ 死信消息 ============================ */
+
+export interface DeadLetterMessageVO {
+  id: number
+  messageId: string | null
+  eventType: string | null
+  originalExchange: string | null
+  routingKey: string | null
+  payload: string
+  exceptionMessage: string | null
+  /** PENDING / REPLAYED / IGNORED / FAILED */
+  status: string
+  replayCount: number
+  replayedBy: number | null
+  lastError: string | null
+  replayedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DeadLetterQuery {
+  status?: string
+  keyword?: string
+  pageNum?: number
+  pageSize?: number
+}
+
 /* ============================ 工单 ============================ */
 
 export interface TicketListItemVO {
@@ -276,6 +303,11 @@ export interface TicketAttachmentItem {
   fileName: string
   fileSize: number
   contentType: string
+  uploaderId: number
+  uploaderName: string | null
+  createdAt: string
+  /** 服务端计算的删除权限，前端不自行推断 */
+  canDelete: boolean
 }
 
 export interface TicketDetailVO {

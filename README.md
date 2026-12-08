@@ -38,7 +38,18 @@ Phase 5 的范围、关键决策与遗留问题见 [0005-phase5-frontend.md](doc
 | 权限体验 | `chensy` 侧边栏仅工作台 / 工单管理 / 知识库 / AI 助手，工单列表仅本人数据，详情无「内部评论」选项 |
 | 工程师链路 | `zhouqm` 领取 `INC-202612-0012` → `PENDING_PROCESS`，受理 → `PROCESSING`，提交方案 → `PENDING_CONFIRM`（API 验证） |
 
-未验证 / 未实现：工单附件上传下载（后端未实现）、`analytics:export` 导出、前端自动化测试、移动端真机、真实模型服务（本次全程 mock）。
+未验证 / 未实现：前端自动化测试、移动端真机、真实模型服务（本次全程 mock）。工单附件、`analytics:export` 导出、死信管理端重放与工作台 SLA 口径对齐已在本轮补齐，见下节。
+
+### Phase 5 补齐记录（2026-12-08）
+
+| 项目 | 实现内容 |
+| --- | --- |
+| 工单附件 | `sys_ticket_attachment` 落库 + 本地存储（扩展名白名单、MIME 一致性、文件头魔数、UUID 文件名、SHA-256）；`POST /tickets/{id}/attachments`、`GET /tickets/attachments/{id}/download`、`DELETE /tickets/attachments/{id}`；详情返回 `attachments` 与 `canDelete`，`allowedActions` 增加 `UPLOAD_ATTACHMENT`；工单进入终态后禁止增删 |
+| `analytics:export` | `GET /analytics/export?range=30d` 输出聚合指标 CSV（UTF-8 BOM、CRLF、公式注入防护、RFC 5987 文件名），方法级 `@PreAuthorize` 单独校验 `analytics:export`；服务分析页新增「导出 CSV」按钮 |
+| 死信管理端重放 | V4 迁移新增 `sys_dead_letter_message` 与 `system:mq:manage` 权限；`DeadLetterConsumer` 把原始报文、路由键、失败原因落库（自身不抛异常，避免无限重投）；`/system/mq/dead-letters` 提供分页、重放、忽略，系统设置页新增「MQ 死信」标签页 |
+| SLA 口径对齐 | 新增 `TicketSlaCriteria` 作为唯一口径：列表筛选、行内 SLA 标签、工作台 `slaAtRisk` 共用同一实现；工作台卡片跳转改为 `slaStatus=ATTENTION`（未关闭且临期或已超时），卡片数字与列表条数由同一 SQL 条件决定；同时修正了「已关闭未超时工单被误判为超时」的旧逻辑 |
+
+验证范围：`mvn -q test` 全部通过（新增 `TicketSlaCriteriaTest`、`TicketAttachmentServiceImplTest`、`DeadLetterMessageServiceImplTest`、`AnalyticsExportCsvTest`），`npm run build`（`vue-tsc --noEmit` + `vite build`）通过；本轮未执行真实容器端到端回归。
 
 Phase 4 已实现（Java + Python）：
 
@@ -228,15 +239,15 @@ Mock 模式：`.env` 保持 `LLM_PROVIDER=mock`、`EMBEDDING_PROVIDER=mock` 时�
 - 真实模型（`LLM_PROVIDER` / `EMBEDDING_PROVIDER = openai_compatible`）未使用真实 Key 做端到端验证，当前验证与测试均基于 Mock 模型与 Mock Embedding。
 - SSE 的客户端断开、上游超时与错误事件顺序只有单元测试覆盖，未做网络抖动与长时间压测。
 - MCP Server、多 Agent 协作、人工审批节点未实现（按需再引入，不为展示技术名词而引入）。
-- 工单附件上传下载未实现，工单详情无可用的附件入口。
-- `analytics:export` 导出未实现，服务分析页未提供导出按钮。
+- 工单附件已实现（上传 / 下载 / 逻辑删除，单文件 10MB、单工单 5 个），但仅通过单元测试与构建验证，未在真实容器做端到端回归。
+- `analytics:export` 已实现聚合指标 CSV 导出，服务分析页提供导出按钮；同样只有单元测试覆盖，未做真实数据导出验证。
 - 前端无自动化测试（未引入 Vitest / Playwright），Phase 5 验收以 `vue-tsc` 类型检查、`vite build` 与浏览器联调为准。
 - 对话触发的 Agent 运行（`bizType=CONVERSATION`）后端不落节点步骤，运行详情显示「暂无节点步骤」；工作流触发的运行正常记录 4 个节点。
-- 工作台 SLA 指标卡跳转仅带 `slaStatus=AT_RISK`，后端统计口径包含 `BREACHED`，两处口径未完全对齐。
+- 工作台 SLA 指标卡与列表已统一到 `TicketSlaCriteria`（跳转参数 `slaStatus=ATTENTION`），但该对齐尚未在真实数据上肉眼核对条数是否逐条相等。
 - 后端 `UserUpdateRequest` 的空邮箱 / 空部门与 `DepartmentUpdateRequest` 的空负责人会被忽略，前端无法清空这些字段。
 - 后端更新用户状态未校验「不能禁用自己 / 最后一名管理员」，前端仅拦截了禁用自己。
 - AI 消息不持久化 `degraded` 标记，刷新页面后降级提示会丢失；分布接口 `status` / `type` / `priority` 的 `label` 仍返回枚举原值，由前端字典兜底为中文。
-- 死信消息目前由消费者记录日志，管理端查看与重放入口未实现。
+- 死信消息已落库到 `sys_dead_letter_message`，管理端可查看报文、重放与忽略；重放依赖 RabbitMQ 可用，失败会标记 `FAILED` 并保留错误原因。
 - SLA 扫描、自动确认与自动归档用加速调度验证过逻辑，未按生产默认间隔做长时间等待验证。
 - MySQL 8.4.13 尚未真机验证（Docker Hub 不可达），当前 DDL 已在 MySQL 8.0.46 执行通过；网络恢复后建议用默认镜像再跑一次 Flyway。
 - Element Plus 仍为全量引入，首屏包体偏大（构建出现 >500 KB chunk 提示），Phase 6 评估按需引入与首屏拆包。
@@ -247,5 +258,5 @@ Mock 模式：`.env` 保持 `LLM_PROVIDER=mock`、`EMBEDDING_PROVIDER=mock` 时�
 ## 下一步
 
 1. Phase 6：Java ↔ Python ↔ RabbitMQ ↔ 前端端到端联调，鉴权 / 越权 / 重复消息 / 异常重试 / 模型超时 / 检索无结果等异常路径测试，Docker Compose 一键启动与部署。
-2. 补齐工单附件、`analytics:export`、死信消息管理端重放，并对齐工作台 SLA 跳转参数与后端统计口径。
+2. 对工单附件、`analytics:export`、死信重放与工作台 SLA 口径做真实容器端到端回归（含大文件、非法文件类型、重复重放、权限不足等异常路径）。
 3. 评估 Element Plus 按需引入与首屏拆包，补关键交互的前端测试，并用真实模型跑一次端到端验证。

@@ -29,6 +29,7 @@ public class TicketActionPolicy {
     private static final String PERMISSION_UPDATE = "ticket:update";
     private static final String PERMISSION_PRIORITY = "ticket:priority:update";
     private static final String PERMISSION_COMMENT = "ticket:comment";
+    private static final String PERMISSION_ATTACHMENT = "ticket:attachment";
 
     private final TicketStateMachine stateMachine;
 
@@ -69,7 +70,31 @@ public class TicketActionPolicy {
         if (user.hasPermission(PERMISSION_COMMENT)) {
             allowed.add("COMMENT");
         }
+        if (canUploadAttachment(ticket, user)) {
+            allowed.add("UPLOAD_ATTACHMENT");
+        }
         return allowed;
+    }
+
+    /**
+     * 上传附件：需要附件权限，且工单未进入终态（已关闭/已撤销）以避免事后篡改证据。
+     */
+    public boolean canUploadAttachment(SysTicket ticket, LoginUser user) {
+        return user.hasPermission(PERMISSION_ATTACHMENT) && !ticketStatus(ticket).isTerminal();
+    }
+
+    /**
+     * 删除附件：需要附件权限，工单未进入终态，且为上传人本人或拥有全局数据范围。
+     */
+    public boolean canDeleteAttachment(SysTicket ticket, Long uploaderId, LoginUser user) {
+        if (!user.hasPermission(PERMISSION_ATTACHMENT) || ticketStatus(ticket).isTerminal()) {
+            return false;
+        }
+        return user.getUserId().equals(uploaderId) || user.getDataScope() == DataScope.ALL;
+    }
+
+    private TicketStatus ticketStatus(SysTicket ticket) {
+        return ticket.getStatus() == null ? TicketStatus.CLOSED : TicketStatus.valueOf(ticket.getStatus());
     }
 
     public boolean canEdit(SysTicket ticket, LoginUser user) {

@@ -1,10 +1,11 @@
-import { del, get, post, put } from '@/api/http'
+import { del, download, get, post, put, upload, type DownloadedFile } from '@/api/http'
 import type {
   AiTaskVO,
   AssigneeVO,
   PageResult,
   SuggestionVO,
   TicketAssignPayload,
+  TicketAttachmentItem,
   TicketClosePayload,
   TicketCommentPayload,
   TicketCommentQuery,
@@ -116,6 +117,23 @@ export function fetchTicketHistory(
   query: TicketHistoryQuery,
 ): Promise<PageResult<TicketHistoryVO>> {
   return get<PageResult<TicketHistoryVO>>(`/tickets/${id}/history`, query)
+}
+
+/** 上传工单附件：文件名与类型由后端重新校验 */
+export function uploadTicketAttachment(id: number, file: File): Promise<TicketAttachmentItem> {
+  const form = new FormData()
+  form.append('file', file)
+  return upload<TicketAttachmentItem>(`/tickets/${id}/attachments`, form)
+}
+
+/** 下载工单附件 */
+export function downloadTicketAttachment(attachmentId: number): Promise<DownloadedFile> {
+  return download(`/tickets/attachments/${attachmentId}/download`)
+}
+
+/** 删除工单附件 */
+export function deleteTicketAttachment(attachmentId: number): Promise<void> {
+  return del<void>(`/tickets/attachments/${attachmentId}`)
 }
 
 /** 提交 AI 分析（异步，返回任务编号便于轮询） */

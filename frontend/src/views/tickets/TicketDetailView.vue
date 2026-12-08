@@ -2,10 +2,11 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import { ArrowLeft, Download, Upload } from '@element-plus/icons-vue'
 
 import EnumTag from '@/components/common/EnumTag.vue'
 import { errorMessageOf, isApiError } from '@/api/error'
+import { saveBlob } from '@/api/http'
 import {
   addTicketComment,
   adoptTicketSuggestion,
@@ -15,7 +16,9 @@ import {
   claimTicket,
   closeTicket,
   confirmTicket,
+  deleteTicketAttachment,
   deleteTicketComment,
+  downloadTicketAttachment,
   fetchAssignees,
   fetchTicket,
   fetchTicketComments,
@@ -26,10 +29,12 @@ import {
   resolveTicket,
   startTicket,
   updateTicket,
+  uploadTicketAttachment,
 } from '@/api/tickets'
 import type {
   AssigneeVO,
   SuggestionVO,
+  TicketAttachmentItem,
   TicketCommentVO,
   TicketDetailVO,
   TicketHistoryVO,
@@ -719,6 +724,100 @@ async function submitEdit() {
   }
 }
 
+/* ============================ 附件 ============================ */
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const ATTACHMENT_ACCEPT = '.pdf,.docx,.xlsx,.pptx,.zip,.png,.jpg,.jpeg,.gif,.txt,.md,.csv,.log'
+
+const attachmentInput = ref<HTMLInputElement | null>(null)
+const attachmentUploading = ref(false)
+const attachmentBusyId = ref<number | null>(null)
+
+const attachments = computed(() => detail.value?.attachments ?? [])
+/** 上传入口由服务端 allowedActions 决定，前端不自行推断 */
+const canUploadAttachment = computed(() => allowedActions.value.includes('UPLOAD_ATTACHMENT'))
+
+function pickAttachment() {
+  if (attachmentUploading.value) {
+    return
+  }
+  attachmentInput.value?.click()
+}
+
+async function onAttachmentSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  // 允许重复选择同一个文件，必须先清空 value
+  input.value = ''
+  if (!file) {
+    return
+  }
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    ElMessage.warning('单个附件不能超过 10MB')
+    return
+  }
+  attachmentUploading.value = true
+  try {
+    await uploadTicketAttachment(ticketId.value, file)
+    ElMessage.success('附件已上传')
+    await loadDetail()
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '附件上传失败'))
+  } finally {
+    attachmentUploading.value = false
+  }
+}
+
+async function downloadAttachment(item: TicketAttachmentItem) {
+  if (attachmentBusyId.value !== null) {
+    return
+  }
+  attachmentBusyId.value = item.id
+  try {
+    const file = await downloadTicketAttachment(item.id)
+    saveBlob(file.blob, file.fileName)
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '附件下载失败'))
+  } finally {
+    attachmentBusyId.value = null
+  }
+}
+
+async function removeAttachment(item: TicketAttachmentItem) {
+  try {
+    await ElMessageBox.confirm(`确认删除附件「${item.fileName}」吗？`, '删除附件', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  attachmentBusyId.value = item.id
+  try {
+    await deleteTicketAttachment(item.id)
+    ElMessage.success('附件已删除')
+    await loadDetail()
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '附件删除失败'))
+  } finally {
+    attachmentBusyId.value = null
+  }
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) {
+    return '—'
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 /* ============================ 通用刷新与错误 ============================ */
 
 async function refreshBlocks() {
@@ -871,6 +970,70 @@ onBeforeUnmount(clearAiPolling)
                 <span class="category-label">问题分类</span>
                 <el-tag size="small" disable-transitions>{{ detail.issueCategory }}</el-tag>
               </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <header class="panel-head">
+              <h3>附件 <span class="count">{{ attachments.length }}</span></h3>
+              <el-button
+                v-if="canUploadAttachment"
+                size="small"
+                :loading="attachmentUploading"
+                @click="pickAttachment"
+              >
+                <el-icon><Upload /></el-icon>
+                上传附件
+              </el-button>
+              <input
+                ref="attachmentInput"
+                type="file"
+                class="hidden-input"
+                :accept="ATTACHMENT_ACCEPT"
+                @change="onAttachmentSelected"
+              />
+            </header>
+            <div class="panel-body">
+              <el-empty
+                v-if="attachments.length === 0"
+                description="暂无附件"
+                :image-size="56"
+              />
+              <ul v-else class="attachment-list">
+                <li v-for="item in attachments" :key="item.id" class="attachment-item">
+                  <div class="attachment-main">
+                    <span class="attachment-name" :title="item.fileName">{{ item.fileName }}</span>
+                    <span class="attachment-meta">
+                      {{ formatFileSize(item.fileSize) }}
+                      · {{ item.uploaderName || '未知上传人' }}
+                      · {{ formatDateTime(item.createdAt) }}
+                    </span>
+                  </div>
+                  <div class="attachment-actions">
+                    <el-button
+                      link
+                      type="primary"
+                      :loading="attachmentBusyId === item.id"
+                      @click="downloadAttachment(item)"
+                    >
+                      <el-icon><Download /></el-icon>
+                      下载
+                    </el-button>
+                    <el-button
+                      v-if="item.canDelete"
+                      link
+                      type="danger"
+                      :disabled="attachmentBusyId === item.id"
+                      @click="removeAttachment(item)"
+                    >
+                      删除
+                    </el-button>
+                  </div>
+                </li>
+              </ul>
+              <p v-if="canUploadAttachment" class="attachment-tip">
+                支持 PDF/Office/ZIP/图片/文本，单个不超过 10MB。
+              </p>
             </div>
           </section>
 
@@ -1392,6 +1555,62 @@ onBeforeUnmount(clearAiPolling)
   line-height: 1.75;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.attachment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attachment-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.attachment-item:last-child {
+  border-bottom: none;
+}
+
+.attachment-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.attachment-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.attachment-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.attachment-tip {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .category {

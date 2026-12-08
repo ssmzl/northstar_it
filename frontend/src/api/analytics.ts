@@ -1,4 +1,4 @@
-import { get } from '@/api/http'
+import { download, get, type DownloadedFile } from '@/api/http'
 import type {
   AiMetricsVO,
   AnalyticsOverviewVO,
@@ -32,4 +32,9 @@ export function fetchSla(range: string): Promise<SlaMetricsVO> {
 /** AI 与 Agent 指标 */
 export function fetchAiMetrics(range: string): Promise<AiMetricsVO> {
   return get<AiMetricsVO>('/analytics/ai', { range })
+}
+
+/** 导出聚合指标 CSV：需要 analytics:export 权限 */
+export function exportAnalytics(range: string): Promise<DownloadedFile> {
+  return download('/analytics/export', { range }, `northstar-analytics-${range}.csv`)
 }

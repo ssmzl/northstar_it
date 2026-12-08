@@ -7,9 +7,28 @@ import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 import JsonBlock from '@/components/common/JsonBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { errorMessageOf } from '@/api/error'
-import { fetchAuditLogs, fetchConfigs, updateConfigs } from '@/api/system'
-import type { AuditLogVO, AuditQuery, ConfigItemPayload, ConfigVO } from '@/api/types'
-import { CONFIG_VALUE_TYPE_OPTIONS, PERMISSIONS, labelOf } from '@/constants/enums'
+import {
+  fetchAuditLogs,
+  fetchConfigs,
+  fetchDeadLetters,
+  ignoreDeadLetter,
+  replayDeadLetter,
+  updateConfigs,
+} from '@/api/system'
+import type {
+  AuditLogVO,
+  AuditQuery,
+  ConfigItemPayload,
+  ConfigVO,
+  DeadLetterMessageVO,
+  DeadLetterQuery,
+} from '@/api/types'
+import {
+  CONFIG_VALUE_TYPE_OPTIONS,
+  DEAD_LETTER_STATUS_OPTIONS,
+  PERMISSIONS,
+  labelOf,
+} from '@/constants/enums'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 
@@ -25,8 +44,9 @@ const auth = useAuthStore()
 
 const canConfig = computed(() => auth.has(PERMISSIONS.systemConfigManage))
 const canAudit = computed(() => auth.has(PERMISSIONS.systemAuditRead))
+const canMq = computed(() => auth.has(PERMISSIONS.systemMqManage))
 /** tab 名为字符串，避免 el-tabs 的 update:modelValue 联合类型与字面量 ref 冲突 */
-const activeTab = ref<string>(canConfig.value ? 'config' : 'audit')
+const activeTab = ref<string>(canConfig.value ? 'config' : canAudit.value ? 'audit' : 'mq')
 
 /* ============================ 系统配置 ============================ */
 
@@ -359,6 +379,210 @@ async function copyTraceId(value: string) {
   }
 }
 
+/* ============================ 死信消息 ============================ */
+
+const deadLetterFilters = reactive<{ status: string; keyword: string }>({
+  status: '',
+  keyword: '',
+})
+
+const deadLetters = ref<DeadLetterMessageVO[]>([])
+const deadLetterTotal = ref(0)
+const deadLetterPageNum = ref(1)
+const deadLetterPageSize = ref(DEFAULT_PAGE_SIZE)
+const deadLetterLoading = ref(false)
+const deadLetterError = ref('')
+const deadLetterLoaded = ref(false)
+/** 正在重放 / 忽略的消息 ID：用于按钮 loading 与防重复点击 */
+const deadLetterBusyId = ref<number | null>(null)
+
+const deadLetterFilterActive = computed(
+  () => Boolean(deadLetterFilters.status) || Boolean(deadLetterFilters.keyword.trim()),
+)
+
+const deadLetterEmptyText = computed(() =>
+  deadLetterFilterActive.value ? '没有符合筛选条件的死信消息' : '暂无死信消息',
+)
+
+function buildDeadLetterQuery(): DeadLetterQuery {
+  const query: DeadLetterQuery = {
+    pageNum: deadLetterPageNum.value,
+    pageSize: deadLetterPageSize.value,
+  }
+  if (deadLetterFilters.status) {
+    query.status = deadLetterFilters.status
+  }
+  const keyword = deadLetterFilters.keyword.trim()
+  if (keyword) {
+    query.keyword = keyword
+  }
+  return query
+}
+
+let deadLetterLoadSeq = 0
+
+async function loadDeadLetters() {
+  if (!canMq.value) {
+    return
+  }
+  deadLetterLoaded.value = true
+  const seq = ++deadLetterLoadSeq
+  deadLetterLoading.value = true
+  deadLetterError.value = ''
+  try {
+    const page = await fetchDeadLetters(buildDeadLetterQuery())
+    if (seq !== deadLetterLoadSeq) {
+      return
+    }
+    deadLetters.value = page.list ?? []
+    deadLetterTotal.value = page.total ?? 0
+    deadLetterPageNum.value = page.pageNum ?? deadLetterPageNum.value
+    deadLetterPageSize.value = page.pageSize ?? deadLetterPageSize.value
+  } catch (error) {
+    if (seq !== deadLetterLoadSeq) {
+      return
+    }
+    deadLetters.value = []
+    deadLetterTotal.value = 0
+    deadLetterError.value = errorMessageOf(error, '死信消息加载失败，请稍后重试')
+  } finally {
+    if (seq === deadLetterLoadSeq) {
+      deadLetterLoading.value = false
+    }
+  }
+}
+
+function handleDeadLetterSearch() {
+  deadLetterPageNum.value = 1
+  void loadDeadLetters()
+}
+
+function handleDeadLetterReset() {
+  deadLetterFilters.status = ''
+  deadLetterFilters.keyword = ''
+  deadLetterPageNum.value = 1
+  void loadDeadLetters()
+}
+
+function handleDeadLetterPageChange(next: number) {
+  if (next === deadLetterPageNum.value) {
+    return
+  }
+  deadLetterPageNum.value = next
+  void loadDeadLetters()
+}
+
+function handleDeadLetterSizeChange(size: number) {
+  deadLetterPageSize.value = size
+  deadLetterPageNum.value = 1
+  void loadDeadLetters()
+}
+
+function deadLetterStatusLabel(status: string): string {
+  return labelOf(DEAD_LETTER_STATUS_OPTIONS, status)
+}
+
+/** el-table 插槽行类型较宽松，这里显式收窄为业务类型 */
+function asDeadLetter(row: unknown): DeadLetterMessageVO {
+  return row as DeadLetterMessageVO
+}
+
+function deadLetterStatusTagType(status: string): 'primary' | 'success' | 'info' | 'warning' | 'danger' {
+  const matched = DEAD_LETTER_STATUS_OPTIONS.find((item) => item.value === status)
+  return matched?.tagType ?? 'info'
+}
+
+/** 重放会重新投递到业务交换机，必须二次确认 */
+async function handleReplay(row: DeadLetterMessageVO) {
+  if (deadLetterBusyId.value !== null) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将按原始路由键 ${row.routingKey || '（缺失）'} 重新投递该消息，确认重放吗？`,
+      '重放死信消息',
+      { type: 'warning', confirmButtonText: '重放', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  deadLetterBusyId.value = row.id
+  try {
+    await replayDeadLetter(row.id)
+    ElMessage.success('已提交重放')
+    // 重放成功后状态变为已重放，需刷新当前列表
+    await loadDeadLetters()
+    syncDeadLetterDetail(row.id)
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '重放失败，请稍后重试'))
+    await loadDeadLetters()
+    syncDeadLetterDetail(row.id)
+  } finally {
+    deadLetterBusyId.value = null
+  }
+}
+
+async function handleIgnore(row: DeadLetterMessageVO) {
+  if (deadLetterBusyId.value !== null) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm('忽略后该消息不会再被重放，但仍保留记录，确认忽略吗？', '忽略死信消息', {
+      type: 'warning',
+      confirmButtonText: '忽略',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  deadLetterBusyId.value = row.id
+  try {
+    await ignoreDeadLetter(row.id)
+    ElMessage.success('已忽略该消息')
+    await loadDeadLetters()
+    syncDeadLetterDetail(row.id)
+  } catch (error) {
+    ElMessage.error(errorMessageOf(error, '操作失败，请稍后重试'))
+  } finally {
+    deadLetterBusyId.value = null
+  }
+}
+
+/** 列表刷新后同步抽屉里的同一条记录，避免详情停留在旧状态 */
+function syncDeadLetterDetail(id: number) {
+  if (deadLetterDetail.value?.id !== id) {
+    return
+  }
+  const latest = deadLetters.value.find((item) => item.id === id)
+  if (latest) {
+    deadLetterDetail.value = latest
+  }
+}
+
+/* ============================ 死信详情 ============================ */
+
+const deadLetterDetailVisible = ref(false)
+const deadLetterDetail = ref<DeadLetterMessageVO | null>(null)
+
+function openDeadLetterDetail(row: DeadLetterMessageVO) {
+  deadLetterDetail.value = row
+  deadLetterDetailVisible.value = true
+}
+
+/** payload 正常为 JSON；解析失败时按原文展示，避免页面直接报错 */
+const payloadView = computed<{ isJson: boolean; data: unknown; raw: string }>(() => {
+  const raw = deadLetterDetail.value?.payload ?? ''
+  const text = raw.trim()
+  if (!text) {
+    return { isJson: false, data: null, raw: '' }
+  }
+  try {
+    return { isJson: true, data: JSON.parse(text) as unknown, raw: text }
+  } catch {
+    return { isJson: false, data: null, raw }
+  }
+})
+
 /* ============================ 刷新与生命周期 ============================ */
 
 const refreshing = ref(false)
@@ -381,8 +605,10 @@ async function refreshActive() {
   try {
     if (activeTab.value === 'config') {
       await loadConfigs()
-    } else {
+    } else if (activeTab.value === 'audit') {
       await loadAuditLogs()
+    } else {
+      await loadDeadLetters()
     }
   } finally {
     refreshing.value = false
@@ -392,6 +618,9 @@ async function refreshActive() {
 watch(activeTab, (tab) => {
   if (tab === 'audit' && canAudit.value && !auditLoaded.value) {
     void loadAuditLogs()
+  }
+  if (tab === 'mq' && canMq.value && !deadLetterLoaded.value) {
+    void loadDeadLetters()
   }
 })
 
@@ -416,6 +645,8 @@ onMounted(() => {
     void loadConfigs()
   } else if (canAudit.value) {
     void loadAuditLogs()
+  } else if (canMq.value) {
+    void loadDeadLetters()
   }
 })
 </script>
@@ -447,7 +678,7 @@ onMounted(() => {
   </PageHeader>
 
   <el-alert
-    v-if="!canConfig && !canAudit"
+    v-if="!canConfig && !canAudit && !canMq"
     title="当前账号没有系统设置的访问权限"
     type="warning"
     :closable="false"
@@ -720,6 +951,138 @@ onMounted(() => {
           </div>
         </div>
       </el-tab-pane>
+
+      <el-tab-pane v-if="canMq" label="MQ 死信" name="mq">
+        <div class="tab-body">
+          <el-form class="filter-form" :inline="true" @submit.prevent>
+            <el-form-item label="状态">
+              <el-select
+                v-model="deadLetterFilters.status"
+                class="w-180"
+                placeholder="全部状态"
+                clearable
+              >
+                <el-option
+                  v-for="item in DEAD_LETTER_STATUS_OPTIONS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="关键字">
+              <el-input
+                v-model="deadLetterFilters.keyword"
+                class="w-220"
+                placeholder="messageId / 事件类型 / 路由键"
+                clearable
+                @keyup.enter="handleDeadLetterSearch"
+              />
+            </el-form-item>
+            <el-form-item class="filter-actions">
+              <el-button type="primary" @click="handleDeadLetterSearch">查询</el-button>
+              <el-button @click="handleDeadLetterReset">重置</el-button>
+            </el-form-item>
+          </el-form>
+
+          <p class="table-tip">
+            消费失败重试 3 次后进入死信队列并在此留存。重放会按原始路由键重新投递，消费端仍然是幂等的。
+          </p>
+
+          <div v-if="deadLetterError" class="list-error">
+            <el-alert :title="deadLetterError" type="error" :closable="false" show-icon />
+            <el-button class="list-error-retry" @click="loadDeadLetters">重试</el-button>
+          </div>
+
+          <el-table
+            v-loading="deadLetterLoading"
+            :data="deadLetters"
+            row-key="id"
+            class="dead-letter-table"
+            @row-click="openDeadLetterDetail"
+          >
+            <el-table-column label="进入时间" width="168">
+              <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+            </el-table-column>
+            <el-table-column label="事件类型" min-width="170">
+              <template #default="{ row }">
+                <span class="mono">{{ row.eventType || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="路由键" min-width="160">
+              <template #default="{ row }">
+                <span class="mono">{{ row.routingKey || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="messageId" width="150">
+              <template #default="{ row }">
+                <span class="mono muted-text" :title="row.messageId || ''">
+                  {{ shortTraceId(row.messageId || '') }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="失败原因" min-width="220">
+              <template #default="{ row }">
+                <span class="cell-ellipsis" :title="row.exceptionMessage || ''">
+                  {{ row.exceptionMessage || '—' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <el-tag :type="deadLetterStatusTagType(row.status)" size="small" disable-transitions>
+                  {{ deadLetterStatusLabel(row.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="重放" width="90">
+              <template #default="{ row }">
+                <span class="muted-text">{{ row.replayCount }} 次</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="160" fixed="right">
+              <template #default="{ row }">
+                <div class="row-actions" @click.stop>
+                  <el-button
+                    link
+                    type="primary"
+                    :loading="deadLetterBusyId === row.id"
+                    :disabled="row.status !== 'PENDING' && row.status !== 'FAILED'"
+                    @click="handleReplay(asDeadLetter(row))"
+                  >
+                    重放
+                  </el-button>
+                  <el-button
+                    link
+                    type="info"
+                    :disabled="deadLetterBusyId === row.id || row.status === 'IGNORED'"
+                    @click="handleIgnore(asDeadLetter(row))"
+                  >
+                    忽略
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <el-empty :description="deadLetterEmptyText" :image-size="72" />
+            </template>
+          </el-table>
+
+          <div v-if="deadLetterTotal > 0" class="pager">
+            <el-pagination
+              :current-page="deadLetterPageNum"
+              :page-size="deadLetterPageSize"
+              :page-sizes="PAGE_SIZE_OPTIONS"
+              :total="deadLetterTotal"
+              background
+              layout="total, sizes, prev, pager, next, jumper"
+              @current-change="handleDeadLetterPageChange"
+              @size-change="handleDeadLetterSizeChange"
+            />
+          </div>
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </section>
 
@@ -810,6 +1173,96 @@ onMounted(() => {
 
     <el-empty v-else description="暂无详情" :image-size="64" />
   </el-drawer>
+
+  <el-drawer v-model="deadLetterDetailVisible" title="死信消息详情" size="640px">
+    <div v-if="deadLetterDetail" class="drawer-body">
+      <dl class="meta-grid">
+        <div class="meta-item">
+          <dt>进入时间</dt>
+          <dd>{{ formatDateTime(deadLetterDetail.createdAt) }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>状态</dt>
+          <dd>
+            <el-tag
+              :type="deadLetterStatusTagType(deadLetterDetail.status)"
+              size="small"
+              disable-transitions
+            >
+              {{ deadLetterStatusLabel(deadLetterDetail.status) }}
+            </el-tag>
+          </dd>
+        </div>
+        <div class="meta-item">
+          <dt>事件类型</dt>
+          <dd class="mono">{{ deadLetterDetail.eventType || '—' }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>交换机</dt>
+          <dd class="mono">{{ deadLetterDetail.originalExchange || '—' }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>路由键</dt>
+          <dd class="mono">{{ deadLetterDetail.routingKey || '—' }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>messageId</dt>
+          <dd class="mono break-all">{{ deadLetterDetail.messageId || '—' }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>重放次数</dt>
+          <dd>{{ deadLetterDetail.replayCount }}</dd>
+        </div>
+        <div class="meta-item">
+          <dt>最近重放</dt>
+          <dd>{{ formatDateTime(deadLetterDetail.replayedAt) }}</dd>
+        </div>
+      </dl>
+
+      <el-alert
+        v-if="deadLetterDetail.exceptionMessage"
+        :title="deadLetterDetail.exceptionMessage"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+      <el-alert
+        v-if="deadLetterDetail.lastError"
+        :title="`最近一次重放失败：${deadLetterDetail.lastError}`"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+
+      <section class="drawer-section">
+        <h4>消息体（payload）</h4>
+        <JsonBlock v-if="payloadView.isJson" :value="payloadView.data" empty-text="无消息体" />
+        <pre v-else-if="payloadView.raw" class="json-raw">{{ payloadView.raw }}</pre>
+        <p v-else class="muted-text">无消息体</p>
+      </section>
+
+      <div class="drawer-actions">
+        <el-button
+          type="primary"
+          :loading="deadLetterBusyId === deadLetterDetail.id"
+          :disabled="
+            deadLetterDetail.status !== 'PENDING' && deadLetterDetail.status !== 'FAILED'
+          "
+          @click="handleReplay(deadLetterDetail)"
+        >
+          重放该消息
+        </el-button>
+        <el-button
+          :disabled="deadLetterBusyId === deadLetterDetail.id || deadLetterDetail.status === 'IGNORED'"
+          @click="handleIgnore(deadLetterDetail)"
+        >
+          忽略
+        </el-button>
+      </div>
+    </div>
+
+    <el-empty v-else description="暂无详情" :image-size="64" />
+  </el-drawer>
 </template>
 
 <style scoped>
@@ -864,12 +1317,26 @@ onMounted(() => {
 }
 
 .config-table,
-.audit-table {
+.audit-table,
+.dead-letter-table {
   width: 100%;
 }
 
-.audit-table :deep(.el-table__row) {
+.audit-table :deep(.el-table__row),
+.dead-letter-table :deep(.el-table__row) {
   cursor: pointer;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.drawer-actions {
+  display: flex;
+  gap: 10px;
+  padding-top: 4px;
 }
 
 .mono {
@@ -970,6 +1437,10 @@ onMounted(() => {
   width: 180px;
 }
 
+.w-220 {
+  width: 220px;
+}
+
 .w-380 {
   width: 380px;
 }
@@ -1051,6 +1522,7 @@ onMounted(() => {
 
   .w-140,
   .w-180,
+  .w-220,
   .w-380 {
     width: 100%;
   }

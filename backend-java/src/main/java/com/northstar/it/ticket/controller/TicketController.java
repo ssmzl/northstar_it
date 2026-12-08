@@ -7,6 +7,7 @@ import com.northstar.it.ticket.dto.TicketCommentRequest;
 import com.northstar.it.ticket.dto.TicketCreateRequest;
 import com.northstar.it.ticket.dto.TicketQuery;
 import com.northstar.it.ticket.dto.TicketUpdateRequest;
+import com.northstar.it.ticket.service.TicketAttachmentService;
 import com.northstar.it.ticket.service.TicketCommentService;
 import com.northstar.it.ticket.service.TicketService;
 import com.northstar.it.ticket.vo.AssigneeVO;
@@ -17,8 +18,14 @@ import com.northstar.it.ticket.vo.TicketListItemVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +38,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @Tag(name = "工单")
 @RestController
@@ -39,10 +47,13 @@ public class TicketController {
 
     private final TicketService ticketService;
     private final TicketCommentService commentService;
+    private final TicketAttachmentService attachmentService;
 
-    public TicketController(TicketService ticketService, TicketCommentService commentService) {
+    public TicketController(TicketService ticketService, TicketCommentService commentService,
+            TicketAttachmentService attachmentService) {
         this.ticketService = ticketService;
         this.commentService = commentService;
+        this.attachmentService = attachmentService;
     }
 
     @Operation(summary = "创建工单")
@@ -119,6 +130,40 @@ public class TicketController {
     @DeleteMapping("/comments/{commentId}")
     public Result<Void> deleteComment(@PathVariable Long commentId) {
         commentService.delete(commentId);
+        return Result.success();
+    }
+
+    @Operation(summary = "上传工单附件")
+    @AuditLog(action = "TICKET_ATTACHMENT_UPLOAD", resourceType = "TICKET")
+    @PreAuthorize("hasAuthority('ticket:attachment')")
+    @PostMapping("/{id}/attachments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Result<TicketDetailVO.Attachment> uploadAttachment(@PathVariable Long id,
+            @RequestParam("file") MultipartFile file) {
+        return Result.success(attachmentService.upload(id, file));
+    }
+
+    @Operation(summary = "下载工单附件")
+    @PreAuthorize("hasAuthority('ticket:read')")
+    @GetMapping("/attachments/{attachmentId}/download")
+    public ResponseEntity<Resource> downloadAttachment(@PathVariable Long attachmentId) {
+        TicketAttachmentService.AttachmentFile file = attachmentService.download(attachmentId);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header(HttpHeaders.CONTENT_TYPE, file.contentType())
+                .contentLength(file.fileSize())
+                .body(new FileSystemResource(file.path()));
+    }
+
+    @Operation(summary = "删除工单附件")
+    @AuditLog(action = "TICKET_ATTACHMENT_DELETE", resourceType = "TICKET")
+    @PreAuthorize("hasAuthority('ticket:attachment')")
+    @DeleteMapping("/attachments/{attachmentId}")
+    public Result<Void> deleteAttachment(@PathVariable Long attachmentId) {
+        attachmentService.delete(attachmentId);
         return Result.success();
     }
 }

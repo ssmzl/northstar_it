@@ -244,6 +244,9 @@ public class TicketDetailVO {
     public record Assignee(Long id, String name) {
     }
 
-    public record Attachment(Long id, String fileName, Long fileSize, String contentType) {
+    public record Attachment(Long id, String fileName, Long fileSize, String contentType,
+            Long uploaderId, String uploaderName,
+            @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime createdAt,
+            boolean canDelete) {
     }
 }

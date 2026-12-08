@@ -16,12 +16,14 @@ import com.northstar.it.common.security.SecurityUtils;
 import com.northstar.it.system.department.entity.SysDepartment;
 import com.northstar.it.system.department.mapper.SysDepartmentMapper;
 import com.northstar.it.ticket.domain.TicketDataScopeResolver;
+import com.northstar.it.ticket.domain.TicketSlaCriteria;
 import com.northstar.it.ticket.entity.SysTicket;
 import com.northstar.it.ticket.enums.TicketStatus;
 import com.northstar.it.ticket.mapper.SysTicketMapper;
 import com.northstar.it.ticket.service.TicketAssembler;
 import com.northstar.it.ticket.vo.TicketListItemVO;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +37,8 @@ import org.springframework.stereotype.Service;
 public class AnalyticsServiceImpl implements AnalyticsService {
 
     private static final int MAX_RANGE_DAYS = 90;
+    private static final DateTimeFormatter EXPORT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final SysTicketMapper ticketMapper;
     private final SysDepartmentMapper departmentMapper;
@@ -186,10 +190,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         if (user.hasPermission("analytics:view") || user.hasPermission("ticket:assign")) {
             QueryWrapper<SysTicket> wrapper = new QueryWrapper<>();
             dataScopeResolver.apply(wrapper, user);
-            wrapper.notIn("status", TicketStatus.CLOSED.name(), TicketStatus.CANCELLED.name())
-                    .and(condition -> condition.eq("sla_breached", 1)
-                            .or()
-                            .apply("(resolve_due_at IS NOT NULL AND resolve_due_at < NOW())"));
+            // 与工单列表 slaStatus=ATTENTION 完全同一套条件，保证点进去的条数与卡片数字一致
+            TicketSlaCriteria.apply(wrapper, TicketSlaCriteria.ATTENTION);
             slaAtRisk = ticketMapper.selectCount(wrapper);
         }
 
@@ -202,6 +204,130 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         AnalyticsOverviewVO global = user.hasPermission("analytics:view") ? overview("7d") : null;
         return new DashboardSummaryVO(myOpen, myPendingConfirm, poolTickets, assignedToMe, slaAtRisk,
                 recentTickets, global);
+    }
+
+    @Override
+    public ExportFile exportCsv(String range) {
+        RangeWindow window = parseRange(range);
+        List<String[]> rows = new ArrayList<>();
+        rows.add(new String[] {"分类", "指标", "数值"});
+        rows.add(new String[] {"元数据", "统计区间", rangeLabel(range)});
+        rows.add(new String[] {"元数据", "区间起", window.from().format(EXPORT_TIME)});
+        rows.add(new String[] {"元数据", "区间止", window.to().format(EXPORT_TIME)});
+        rows.add(new String[] {"元数据", "导出时间", LocalDateTime.now().format(EXPORT_TIME)});
+
+        AnalyticsOverviewVO overview = overview(range);
+        rows.add(new String[] {"概览", "工单总数", String.valueOf(overview.getTotalTickets())});
+        rows.add(new String[] {"概览", "未关闭工单", String.valueOf(overview.getOpenTickets())});
+        rows.add(new String[] {"概览", "平均首响（分钟）", formatMetric(overview.getAvgFirstResponseMinutes())});
+        rows.add(new String[] {"概览", "平均解决（小时）", formatMetric(overview.getAvgResolveHours())});
+        rows.add(new String[] {"概览", "SLA 达成率", formatMetric(overview.getSlaRate())});
+        rows.add(new String[] {"概览", "SLA 超时关闭数", String.valueOf(overview.getSlaBreachedCount())});
+        rows.add(new String[] {"概览", "AI 建议数", String.valueOf(overview.getAiSuggestionCount())});
+        rows.add(new String[] {"概览", "AI 采纳率", formatMetric(overview.getAiAdoptionRate())});
+
+        SlaMetricsVO sla = sla(range);
+        rows.add(new String[] {"SLA", "已关闭工单", String.valueOf(sla.getClosedCount())});
+        rows.add(new String[] {"SLA", "超时关闭工单", String.valueOf(sla.getBreachedCount())});
+        rows.add(new String[] {"SLA", "SLA 达成率", formatMetric(sla.getSlaRate())});
+        rows.add(new String[] {"SLA", "平均首响（分钟）", formatMetric(sla.getAvgFirstResponseMinutes())});
+        rows.add(new String[] {"SLA", "平均解决（小时）", formatMetric(sla.getAvgResolveHours())});
+
+        appendDistribution(rows, "状态", distribution("status", range));
+        appendDistribution(rows, "类型", distribution("type", range));
+        appendDistribution(rows, "优先级", distribution("priority", range));
+        for (TrendPointVO point : trend(range, "day")) {
+            // 趋势按日展开，前缀固定便于在表格中排序与透视
+            rows.add(new String[] {"趋势-日", point.getBucket() == null ? "未知" : point.getBucket(),
+                    String.valueOf(point.getTotal())});
+        }
+
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        for (String[] row : rows) {
+            for (int i = 0; i < row.length; i++) {
+                if (i > 0) {
+                    csv.append(',');
+                }
+                csv.append(escapeCsv(row[i]));
+            }
+            csv.append("\r\n");
+        }
+        String fileName = "northstar-analytics-" + rangeLabel(range) + "-"
+                + LocalDateTime.now().format(FILE_TIME) + ".csv";
+        return new ExportFile(fileName, csv.toString());
+    }
+
+    private void appendDistribution(List<String[]> rows, String dimensionLabel, List<DistributionItemVO> items) {
+        for (DistributionItemVO item : items) {
+            rows.add(new String[] {"分布-" + dimensionLabel, displayLabel(item), String.valueOf(item.getTotal())});
+        }
+    }
+
+    /**
+     * 状态/类型/优先级库中存的是枚举码，导出时补上中文，便于业务方直接阅读。
+     */
+    private String displayLabel(DistributionItemVO item) {
+        String label = item.getLabel();
+        if (label != null && !label.equals(item.getKey())) {
+            return label;
+        }
+        String key = item.getKey();
+        if (key == null) {
+            return "未设置";
+        }
+        String translated = switch (key) {
+            case "PENDING_ASSIGN" -> "待分派";
+            case "PENDING_PROCESS" -> "待处理";
+            case "PROCESSING" -> "处理中";
+            case "PENDING_CONFIRM" -> "待用户确认";
+            case "RESOLVED" -> "已解决";
+            case "CLOSED" -> "已关闭";
+            case "REJECTED" -> "已驳回";
+            case "CANCELLED" -> "已撤销";
+            case "INCIDENT" -> "故障报修";
+            case "ACCESS_REQUEST" -> "权限申请";
+            case "SERVICE_REQUEST" -> "服务请求";
+            case "LOW" -> "低";
+            case "MEDIUM" -> "中";
+            case "HIGH" -> "高";
+            case "URGENT" -> "紧急";
+            default -> null;
+        };
+        // 保留原始码，避免只有中文时无法回查
+        return translated == null ? key : translated + "（" + key + "）";
+    }
+
+    private String formatMetric(Double value) {
+        // 空值导出为空单元格，而不是 0，避免把“无样本”误读成指标为 0
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private String rangeLabel(String range) {
+        return switch (range == null || range.isBlank() ? "7d" : range.trim().toLowerCase()) {
+            case "7d" -> "近7天";
+            case "30d" -> "近30天";
+            case "90d" -> "近90天";
+            default -> "近7天";
+        };
+    }
+
+    /**
+     * CSV 转义：含分隔符、引号或换行时加引号，并阻止以 = + - @ 开头的取值被当成公式执行。
+     */
+    private String escapeCsv(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        String text = value;
+        char first = text.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            text = "'" + text;
+        }
+        if (text.indexOf(',') >= 0 || text.indexOf('"') >= 0
+                || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            return '"' + text.replace("\"", "\"\"") + '"';
+        }
+        return text;
     }
 
     private Long countMyOpen(Long userId) {

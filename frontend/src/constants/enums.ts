@@ -34,11 +34,12 @@ export const TICKET_TYPE_OPTIONS: Option[] = [
   { value: 'SERVICE_REQUEST', label: '服务请求' },
 ]
 
-/** SLA 状态 */
+/** SLA 状态：ATTENTION 仅用于列表筛选，表示“未关闭且临期或已超时” */
 export const SLA_STATUS_OPTIONS: Option[] = [
   { value: 'NORMAL', label: '正常', tagType: 'success' },
   { value: 'AT_RISK', label: '临期', tagType: 'warning' },
   { value: 'BREACHED', label: '超时', tagType: 'danger' },
+  { value: 'ATTENTION', label: '临期 / 超时', tagType: 'danger' },
 ]
 
 /** 工单可执行动作 */
@@ -146,6 +147,14 @@ export const SUGGESTION_TYPE_OPTIONS: Option[] = [
   { value: 'DIAGNOSIS', label: '诊断建议' },
 ]
 
+/** 死信消息处理状态 */
+export const DEAD_LETTER_STATUS_OPTIONS: Option[] = [
+  { value: 'PENDING', label: '待处理', tagType: 'warning' },
+  { value: 'REPLAYED', label: '已重放', tagType: 'success' },
+  { value: 'IGNORED', label: '已忽略', tagType: 'info' },
+  { value: 'FAILED', label: '重放失败', tagType: 'danger' },
+]
+
 /** 取字典文案：未知值原样输出，无值显示 '—' */
 export function labelOf(options: Option[], value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === '') {
@@ -172,6 +181,7 @@ export const PERMISSIONS = {
   ticketCancel: 'ticket:cancel',
   ticketComment: 'ticket:comment',
   ticketCommentInternal: 'ticket:comment:internal',
+  ticketAttachment: 'ticket:attachment',
   ticketAiAnalyze: 'ticket:ai:analyze',
   ticketAiAdopt: 'ticket:ai:adopt',
   knowledgeRead: 'knowledge:read',
@@ -185,10 +195,12 @@ export const PERMISSIONS = {
   agentRunExecute: 'agent:run:execute',
   notificationRead: 'notification:read',
   analyticsView: 'analytics:view',
+  analyticsExport: 'analytics:export',
   systemUserManage: 'system:user:manage',
   systemDepartmentManage: 'system:department:manage',
   systemRoleManage: 'system:role:manage',
   systemPermissionRead: 'system:permission:read',
   systemConfigManage: 'system:config:manage',
   systemAuditRead: 'system:audit:read',
+  systemMqManage: 'system:mq:manage',
 } as const

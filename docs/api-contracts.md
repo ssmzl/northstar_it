@@ -259,6 +259,16 @@
 | GET | `/system/configs` | `system:config:manage` | 配置列表 |
 | PUT | `/system/configs` | `system:config:manage` | 批量更新 |
 | GET | `/system/audit-logs` | `system:audit:read` | 分页查询，支持操作人、动作、资源、时间范围 |
+| GET | `/system/mq/dead-letters` | `system:mq:manage` | 死信消息分页，支持 `status` 与 `keyword` |
+| POST | `/system/mq/dead-letters/{id}/replay` | `system:mq:manage` | 按原始路由键重放 |
+| POST | `/system/mq/dead-letters/{id}/ignore` | `system:mq:manage` | 标记忽略 |
+
+死信说明：
+
+- 消费失败重试 3 次（1s/2s/4s）后由 `RepublishMessageRecoverer` 转入死信交换机，`DeadLetterConsumer` 把原始报文落库到 `sys_dead_letter_message`。
+- 状态取值 `PENDING` / `REPLAYED` / `IGNORED` / `FAILED`；只允许对 `PENDING`、`FAILED` 重放。
+- 重放使用原始交换机与路由键、原始报文投递；因为消费端幂等基于 `sys_mq_consume_log`，重复投递不会产生重复通知。
+- 缺少原始路由键（消息不是经重试耗尽进入死信）时拒绝重放并提示人工排查。
 
 批量更新请求：
 
@@ -454,9 +464,30 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/tickets/{id}/attachments` | `ticket:attachment` | multipart，字段名 `file`，单文件 ≤ 10MB |
-| GET | `/tickets/attachments/{attachmentId}/download` | `ticket:read` + 工单可见 | 流式下载 |
-| DELETE | `/tickets/attachments/{attachmentId}` | 上传者或 `ticket:close` | 逻辑删除 |
+| POST | `/tickets/{id}/attachments` | `ticket:attachment` + 工单可见 | multipart，字段名 `file`，单文件 ≤ 10MB，单工单 ≤ 5 个 |
+| GET | `/tickets/attachments/{attachmentId}/download` | `ticket:read` + 工单可见 | 以 `Content-Disposition: attachment` 流式下载 |
+| DELETE | `/tickets/attachments/{attachmentId}` | `ticket:attachment` + 上传者或全局数据范围 | 逻辑删除，物理文件保留 |
+
+工单进入终态（`CLOSED` / `CANCELLED`）后不再允许上传或删除附件。允许的扩展名：
+`pdf / docx / xlsx / pptx / zip / png / jpg / jpeg / gif / txt / md / csv / log`，
+服务端会校验 MIME 一致性与文件头魔数，服务端文件名统一用 UUID，存储路径不含用户输入。
+
+上传响应即单条附件对象（`201`）：
+
+```json
+{
+  "id": 71,
+  "fileName": "error-screenshot.png",
+  "fileSize": 148230,
+  "contentType": "image/png",
+  "uploaderId": 3,
+  "uploaderName": "陈思远",
+  "createdAt": "2026-12-05 10:40:00",
+  "canDelete": true
+}
+```
+
+工单详情中的 `attachments` 使用同一结构，`canDelete` 由服务端按“上传者本人或全局数据范围 + 工单未结束”计算。
 
 ### 5.9 AI 分析
 
@@ -679,6 +710,14 @@
 | GET | `/analytics/tickets/distribution?dimension=status&range=30d` | `analytics:view` | 分布：`status`/`type`/`priority`/`department` |
 | GET | `/analytics/sla?range=30d` | `analytics:view` | SLA 达成与超时 |
 | GET | `/analytics/ai?range=30d` | `analytics:view` | AI 建议、采纳率、工作流成功率 |
+| GET | `/analytics/export?range=30d` | `analytics:export` | 导出聚合指标 CSV |
+
+导出说明：
+
+- 只导出聚合指标（元数据、概览、SLA、状态/类型/优先级分布、按日趋势），不含工单明细，避免通过导出绕过列表的数据范围限制。
+- 响应为 `text/csv;charset=UTF-8`，内容带 UTF-8 BOM，`Content-Disposition` 提供 RFC 5987 文件名，如 `northstar-analytics-近30天-20261208143000.csv`。
+- 以 `=`、`+`、`-`、`@` 开头的取值会补前导单引号，防止在表格软件中被当成公式执行。
+- 方法级 `@PreAuthorize` 覆盖类级 `analytics:view`：只有 `analytics:view` 没有 `analytics:export` 时返回 `40301`。
 
 `range` 取值 `7d`、`30d`、`90d`，最大 90 天。数据为真实聚合；无数据时返回 0 或空数组，`slaRate` 允许为 `null`。
 
@@ -981,7 +1020,7 @@ Phase 3 差异（沿用）：
 
 1. 统一响应新增 `timestamp`（`yyyy-MM-dd HH:mm:ss`），与 1.3 节一致；分页 `data` 由 `PageResult` 输出 `list / total / pageNum / pageSize`。
 2. `POST /tickets/{id}/reopen` 额外接受 `PENDING_CONFIRM`（用户退回处理），终态受 7 天 / 3 次限制。
-3. `allowedActions` 当前仅包含状态动作与 `EDIT`、`COMMENT`；`UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT` 待后续阶段。
+3. `allowedActions` 包含状态动作与 `EDIT`、`COMMENT`、`UPLOAD_ATTACHMENT`；`AI_ANALYZE`、`AI_ADOPT` 由独立接口与前端权限码控制，不出现在 `allowedActions` 中。
 4. 新增 `GET /system/roles/options`，供用户表单下拉使用。
 5. 评论通知在评论接口内同步写站内通知；工单创建、分派、状态变更仍通过 MQ 异步处理。
 
@@ -995,6 +1034,13 @@ Phase 4 差异（实际实现）：
 6. `/knowledge/search` 响应为 `{ "list": [{documentId, documentTitle, chunkIndex, score, snippet}] }`，`snippet` 为切片正文截断，不返回文件路径。
 7. `POST /agent/workflows` 只接受内置模板（`CHAT` / `TRIAGE`），`graph_spec` 由 Java 常量复制，不接受前端上传图定义。
 8. 内部 API 的 `/internal/v1/health` 也要求 `X-Internal-Token` 与 `X-Actor-User-Id`，未配置内部令牌时一律 `40101`（生产需通过内网/网关限制来源）。
-9. 工单附件仍未实现；`allowedActions` 中的 `UPLOAD_ATTACHMENT`、`AI_ANALYZE`、`AI_ADOPT` 尚未返回。
+9. 工单附件已实现（见 5.8）；`allowedActions` 中的 `UPLOAD_ATTACHMENT` 已返回，`AI_ANALYZE`、`AI_ADOPT` 仍由独立权限码控制而不进入 `allowedActions`。
+
+Phase 5 补齐（实际实现）：
+
+1. `GET /analytics/export` 导出聚合指标 CSV，只校验 `analytics:export`，不随类级 `analytics:view` 放行。
+2. `/system/mq/dead-letters` 系列接口与 `sys_dead_letter_message` 表见 4.4。
+3. 工单列表 `slaStatus` 增加 `ATTENTION`（未关闭且临期或已超时），与工作台 `slaAtRisk` 使用同一套 SQL 条件（`TicketSlaCriteria`），保证卡片数字与点进去的列表条数一致。
+4. `slaStatus` 各取值的判定口径统一为：`BREACHED` = `sla_breached=1` 或未关闭且已过 `resolve_due_at`；`AT_RISK` = 未关闭、未超时且剩余时间低于总时长 20%；`NORMAL` = 其余（含已关闭未超时）；`ATTENTION` = 未关闭且（超时或临期）。
 
 详细决策与验证记录见 `docs/decisions/0003-phase3-java-core.md`（Phase 3）与 `docs/decisions/0004-phase4-python-rag-agent.md`（Phase 4）。

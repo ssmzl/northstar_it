@@ -7,9 +7,14 @@ import com.northstar.it.analytics.vo.DistributionItemVO;
 import com.northstar.it.analytics.vo.SlaMetricsVO;
 import com.northstar.it.analytics.vo.TrendPointVO;
 import com.northstar.it.common.api.Result;
+import com.northstar.it.system.audit.AuditLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -58,5 +63,25 @@ public class AnalyticsController {
     @GetMapping("/ai")
     public Result<AiMetricsVO> ai(@RequestParam(defaultValue = "30d") String range) {
         return Result.success(analyticsService.aiMetrics(range));
+    }
+
+    /**
+     * 导出聚合指标 CSV。方法级 @PreAuthorize 覆盖类级 analytics:view，必须有 analytics:export 才能导出。
+     */
+    @Operation(summary = "导出分析数据（CSV）")
+    @AuditLog(action = "ANALYTICS_EXPORT", resourceType = "ANALYTICS")
+    @PreAuthorize("hasAuthority('analytics:export')")
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(@RequestParam(defaultValue = "30d") String range) {
+        AnalyticsService.ExportFile file = analyticsService.exportCsv(range);
+        byte[] body = file.content().getBytes(StandardCharsets.UTF_8);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header(HttpHeaders.CONTENT_TYPE, "text/csv;charset=UTF-8")
+                .contentLength(body.length)
+                .body(body);
     }
 }

@@ -174,4 +174,69 @@ export async function upload<T>(url: string, formData: FormData): Promise<T> {
   return unwrap(response)
 }
 
+/** 二进制下载结果 */
+export interface DownloadedFile {
+  blob: Blob
+  fileName: string
+}
+
+/**
+ * 文件下载：后端以 attachment 响应，文件名从 Content-Disposition 解析。
+ * 失败时后端仍返回 JSON 错误体，这里转成可读文案而不是把 Blob 当成错误信息。
+ */
+export async function download(
+  url: string,
+  params?: object,
+  fallbackName = 'download.bin',
+): Promise<DownloadedFile> {
+  let response: AxiosResponse<Blob>
+  try {
+    response = await http.get<Blob>(url, { params, responseType: 'blob' })
+  } catch (error) {
+    throw blobError(error, fallbackName)
+  }
+  const disposition = response.headers['content-disposition'] as string | undefined
+  return { blob: response.data, fileName: fileNameOf(disposition, fallbackName) }
+}
+
+/** 下载失败时给可读文案：403 明确提示缺少导出权限 */
+function blobError(error: unknown, fallbackName: string): unknown {
+  if (!(error instanceof ApiError)) {
+    return error
+  }
+  if (error.httpStatus === 403) {
+    return new ApiError('没有下载权限，请联系管理员申请对应权限', error.code, error.httpStatus, error.traceId)
+  }
+  return new ApiError(error.message || `下载失败：${fallbackName}`, error.code, error.httpStatus, error.traceId)
+}
+
+/** 优先取 RFC 5987 的 filename*，中文文件名需要解码 */
+function fileNameOf(disposition: string | undefined, fallback: string): string {
+  if (!disposition) {
+    return fallback
+  }
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  if (encoded && encoded[1]) {
+    try {
+      return decodeURIComponent(encoded[1])
+    } catch {
+      // 解码失败时回退到普通 filename
+    }
+  }
+  const plain = /filename=(?!\*)"?([^";]+)"?/i.exec(disposition)
+  return plain && plain[1] ? plain[1] : fallback
+}
+
+/** 触发浏览器保存 Blob */
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = window.URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+  window.URL.revokeObjectURL(url)
+}
+
 export default http

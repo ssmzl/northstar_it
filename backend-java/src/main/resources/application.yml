@@ -110,6 +110,12 @@ northstar:
   upload:
     root: ${UPLOAD_ROOT:./data/uploads}
     max-knowledge-size: ${MAX_KNOWLEDGE_FILE_SIZE:20MB}
+  ticket:
+    # 工单附件：与知识文档共用存储根目录，但单独限制大小与数量
+    attachment:
+      root: ${UPLOAD_ROOT:./data/uploads}
+      max-file-size: ${MAX_TICKET_ATTACHMENT_SIZE:10MB}
+      max-count: ${MAX_TICKET_ATTACHMENT_COUNT:5}
   # AI 能力开关与限流
   ai:
     rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MINUTE:20}
