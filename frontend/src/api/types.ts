@@ -550,7 +550,8 @@ export interface KnowledgeSearchResultVO {
 
 export interface ConversationVO {
   id: number
-  title: string
+  /** 新会话标题为空，由后端在首条用户消息后异步生成 */
+  title: string | null
   mode: string
   messageCount: number
   lastMessageAt: string | null

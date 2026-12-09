@@ -66,7 +66,7 @@ const activeTitle = computed(() =>
 
 /** 标题为空时后端会异步生成，前端先用占位文案 */
 function conversationTitle(item: ConversationVO): string {
-  return item.title.trim() || '新会话'
+  return (item.title ?? '').trim() || '新会话'
 }
 
 function conversationTime(item: ConversationVO): string {
