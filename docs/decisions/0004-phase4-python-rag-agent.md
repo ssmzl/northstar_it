@@ -66,7 +66,7 @@ Python（`agent-python`）：
 
 ## 4. 验证记录
 
-自动化测试与真实容器端到端验证均已执行（2026-12-07，本机 Docker：MySQL 8.0 / Redis 7.4.12 / RabbitMQ / Qdrant v1.20.3，Java 与 Python 以本地进程启动）。
+自动化测试与真实容器端到端验证均已执行（2026-12-07，本机 Docker：MySQL 8.0 / Redis 7.4.12 / RabbitMQ / Qdrant v1.20.2，Java 与 Python 以本地进程启动）。
 
 | 项目 | 结果 |
 | --- | --- |

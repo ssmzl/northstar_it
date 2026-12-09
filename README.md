@@ -26,7 +26,7 @@ Vue 3 业务页面，以及三端容器化与端到端回归。当前可通过 D
 | 层 | 技术 |
 | --- | --- |
 | 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.22、Element Plus 2.14（全量引入）、ECharts 6.1（按需注册） |
-| Java 后端 | JDK 17、Spring Boot 3.5.16、Spring Security、JJWT 0.12、MyBatis-Plus 3.5.19、MySQL 8.4、Redis 7.4、RabbitMQ 4.3、Flyway |
+| Java 后端 | JDK 17、Spring Boot 3.5.16、Spring Security、JJWT 0.12、MyBatis-Plus 3.5.19、MySQL 8.0、Redis 7.4、RabbitMQ 4.3、Flyway |
 | Python Agent | Python 3.12、FastAPI、pydantic-settings、LangGraph、langchain-core、langchain-openai、qdrant-client、pypdf、python-docx |
 | 部署 | Docker Compose：MySQL / Redis / RabbitMQ / Qdrant + Java / Python / 前端六个服务一键启动 |
 
@@ -75,7 +75,7 @@ docker compose ps
 | [verification.md](docs/verification.md) | Phase 3–6 验证记录、联调缺陷与修复、已知限制 |
 | [0001-architecture-baseline.md](docs/decisions/0001-architecture-baseline.md) | 技术决策记录（Accepted）与确认结论 |
 | [0002-phase2-scaffolding.md](docs/decisions/0002-phase2-scaffolding.md) | Phase 2 范围、验证方式与版本锁定 |
-| [V1__init_schema.sql](backend-java/src/main/resources/db/migration/V1__init_schema.sql) | MySQL 8.4 表结构（Flyway V1，24 张表） |
+| [V1__init_schema.sql](backend-java/src/main/resources/db/migration/V1__init_schema.sql) | MySQL 8 表结构（Flyway V1，24 张表） |
 | [V2__seed_rbac.sql](backend-java/src/main/resources/db/migration/V2__seed_rbac.sql) | 权限点、内置角色、演示账号、SLA 策略与系统配置（Flyway V2） |
 | [V3__seed_ai.sql](backend-java/src/main/resources/db/migration/V3__seed_ai.sql) | 内置工作流与知识分类（Flyway V3） |
 | [0003-phase3-java-core.md](docs/decisions/0003-phase3-java-core.md) | Phase 3 范围、关键决策与验证记录 |
@@ -85,7 +85,7 @@ docker compose ps
 
 ## 已知限制（摘要）
 
-- 本机 Docker Hub 不可达，中间件验证使用本机镜像（MySQL 8.0.46 等）；默认编排锁定 8.4.13 等版本，需在默认镜像下复跑。
+- 中间件镜像统一使用实测版本（MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2），`docker-compose.yml` 与 `.env.example` 的默认值与之一致。
 - 首次构建需要下载 Maven / PyPI / npm 依赖，Maven Central 较慢时建议配置 `MAVEN_MIRROR_URL`。
 - 前端无自动化测试，验收依赖 `vue-tsc`、`vite build` 与浏览器实际操作。
 - AI 消息未持久化 `degraded` 标记；刷新后降级提示会丢失。
@@ -95,6 +95,5 @@ docker compose ps
 
 ## 下一步
 
-1. 用默认版本中间件镜像（MySQL 8.4.13 等）重新跑一次全量回归，确认 Flyway 与 SQL 兼容性。
-2. 评估 Element Plus 按需引入与首屏拆包；补关键交互的前端自动化测试（Vitest / Playwright）。
-3. 在演示环境重置数据后录制完整演示流程（员工提单 → 工程师处理 → AI 辅助 → 分析导出）。
+1. 评估 Element Plus 按需引入与首屏拆包；补关键交互的前端自动化测试（Vitest / Playwright）。
+2. 在演示环境重置数据后录制完整演示流程（员工提单 → 工程师处理 → AI 辅助 → 分析导出）。

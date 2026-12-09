@@ -89,10 +89,10 @@ flowchart LR
 | Java | JWT | JJWT 0.12.x |
 | Java | API 文档 | Springdoc OpenAPI 2.x |
 | Java | 数据库迁移 | Flyway（Phase 2 落地，V1 为当前 DDL） |
-| 数据库 | MySQL | 8.4 |
+| 数据库 | MySQL | 8.0（默认镜像 8.0.46） |
 | 缓存 | Redis | 7.4 |
 | 消息 | RabbitMQ | 4.x（启用管理界面） |
-| 向量库 | Qdrant | v1.20.x（Phase 2 固定镜像 tag `v1.20.3`） |
+| 向量库 | Qdrant | v1.20.x（默认镜像 tag `v1.20.2`，与验证环境一致） |
 | Python | Python | 3.11+（本机 3.12） |
 | Python | FastAPI / Uvicorn / Pydantic | v2 |
 | Python | LangChain / LangGraph | 最新稳定版，锁定于 `pyproject.toml` |

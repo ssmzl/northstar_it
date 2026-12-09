@@ -99,17 +99,19 @@ ADR-0001 已确认六大决策（JDK 17、8 状态机、逻辑外键、AI 只读
 | 模型默认 | `LLM_PROVIDER=mock`，不调用外部服务 | `.env.example` |
 | 接口文档 | SpringDoc OpenAPI，与实现保持一致 | AGENTS §5.1 |
 
-Phase 2 实际锁定的具体版本（经 Docker Hub / Maven Central 查证存在）：
+Phase 2 时按 Docker Hub / Maven Central 查证锁定的版本（非镜像部分仍为当前默认）：
 
 | 组件 | 版本 |
 | --- | --- |
-| MySQL 镜像 | `mysql:8.4.13` |
-| Redis 镜像 | `redis:7.4.12-alpine` |
-| RabbitMQ 镜像 | `rabbitmq:4.3.8-management` |
-| Qdrant 镜像 | `qdrant/qdrant:v1.20.3` |
 | Spring Boot | 3.5.16（JDK 17） |
 | MyBatis-Plus | 3.5.19（`mybatis-plus-spring-boot3-starter`） |
 | SpringDoc | 2.10.1（2.x 对应 Spring Boot 3） |
+
+镜像最初锁定为 `mysql:8.4.13` / `redis:7.4.12-alpine` / `rabbitmq:4.3.8-management` /
+`qdrant/qdrant:v1.20.3`，但本机拉取不到，后续验证均在第 5 节记录的实测镜像上完成。
+2026-12-09 确认：不再追新，`docker-compose.yml` 与 `.env.example` 的默认镜像直接采用实测版本
+（`mysql:8.0`、`redis:7-alpine`、`rabbitmq:4.3.5-management-alpine`、`qdrant/qdrant:v1.20.2`），
+使“默认编排即验证过的编排”，其他版本仍可经环境变量覆盖。
 
 ## 4. 选定后的影响
 
@@ -138,4 +140,4 @@ Docker Desktop 可用后补做 P2-A 的验证。Docker Hub 直连超时，改用
 - `actuator/health`：db / redis / rabbit 均 UP；Qdrant `/readyz` 返回 200，`all shards are ready`。
 - `/api/v1/health` 返回统一 `Result`，`X-Trace-Id` 正常透传。
 
-环境调整：MySQL 宿主端口由 3306 改为 **3307**（本机 3306 被本地 MySQL 服务占用），容器内仍为 3306。Compose 镜像支持 `MYSQL_IMAGE`、`REDIS_IMAGE`、`RABBITMQ_IMAGE`、`QDRANT_IMAGE` 覆盖，默认值仍为锁定版本，本地覆盖只写入不提交的 `.env`。
+环境调整：MySQL 宿主端口由 3306 改为 **3307**（本机 3306 被本地 MySQL 服务占用），容器内仍为 3306。Compose 镜像支持 `MYSQL_IMAGE`、`REDIS_IMAGE`、`RABBITMQ_IMAGE`、`QDRANT_IMAGE` 覆盖；默认值已于 2026-12-09 改为上表实测镜像，与验证环境保持一致。

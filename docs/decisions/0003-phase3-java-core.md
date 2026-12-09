@@ -46,7 +46,7 @@
 
 ## 4. 验证记录
 
-验证环境：Windows + Docker（MySQL 8.0.46、Redis 7.4.12、RabbitMQ 4.3.5、Qdrant v1.20.3），Java 17，Spring Boot 3.5.16。
+验证环境：Windows + Docker（MySQL 8.0.46、Redis 7.4.12、RabbitMQ 4.3.5、Qdrant v1.20.2），Java 17，Spring Boot 3.5.16。
 
 | 项目 | 结果 |
 | --- | --- |
@@ -65,4 +65,4 @@
 
 1. Phase 4：文档解析与 RAG、AI 建议写回、内部 API 令牌校验、事件触发 AI 分类。
 2. Phase 5：前端接入真实接口，补齐附件上传下载。
-3. Phase 6：死信管理端重放、Outbox 评估、MySQL 8.4 真机验证、Compose 应用容器。
+3. Phase 6：死信管理端重放、Outbox 评估、MySQL 8.0 真机验证、Compose 应用容器。

@@ -7,7 +7,7 @@
 | 项目 | 说明 |
 | --- | --- |
 | 宿主机 | Windows 11，Docker Desktop（Docker 29 / Compose v5） |
-| 中间件（容器） | MySQL 8.0.46、Redis 7、RabbitMQ 4.3.5（management）、Qdrant v1.20.2 |
+| 中间件（容器） | MySQL 8.0.46、Redis 7.4.12、RabbitMQ 4.3.5（management）、Qdrant v1.20.2 |
 | 应用（容器） | `northstar-api`（Temurin 17）、`northstar-agent`（Python 3.12）、`northstar-web`（Nginx 1.27） |
 | 模型 | Phase 6 使用真实 `openai_compatible`：DashScope `deepseek-v4.1-flash-1017` 对话，SiliconFlow `BAAI/bge-m3` 嵌入，`SCORE_THRESHOLD=0.1` |
 | 数据 | 全部来自真实接口与数据库聚合，未使用演示数据；回归会累积测试工单、附件与死信记录 |
@@ -146,7 +146,7 @@
 
 ## 5. Phase 3：Java 核心业务（2026-12-06）
 
-Phase 3 已实际验证（本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.3）：
+Phase 3 已实际验证（本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2）：
 
 | 项目 | 验证方式与结果 |
 | --- | --- |
@@ -162,8 +162,8 @@ Phase 3 已实际验证（本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ
 
 ## 6. 已知限制
 
-- 本机 Docker Hub 不可达，中间件使用本机已有镜像（MySQL 8.0.46 / Redis 7 / RabbitMQ 4.3.5 / Qdrant v1.20.2）；
-  默认编排仍锁定 8.4.13 等版本，网络恢复后建议用默认镜像再跑一次 Flyway 与回归。
+- 中间件镜像统一使用上表记录的实测版本（MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2），
+  `docker-compose.yml` 与 `.env.example` 的默认值已与之一致，无需依赖镜像覆盖变量。
 - 首次 `docker compose build` 需要下载 Maven / PyPI / npm 依赖；Maven Central 在本机实测约 57KB/s，
   不配置 `MAVEN_MIRROR_URL` 时 Java 镜像构建可能需要较长时间。
 - Nginx 启动时解析 `backend-java` 地址，后端容器重建换 IP 后需 `docker compose restart frontend`。

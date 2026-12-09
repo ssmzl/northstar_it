@@ -39,9 +39,9 @@ docker compose down -v            # 清空数据库 / 向量库 / 上传文件�
 ```
 
 容器内地址全部走服务名，`.env` 中指向 localhost 的 `SPRING_DATASOURCE_URL` / `PYTHON_BASE_URL` 等
-不会带进容器；`.env` 里只需要维护密码、令牌和模型配置。Docker Hub 不可达时，可在 `.env` 中通过
-`MYSQL_IMAGE` / `REDIS_IMAGE` / `RABBITMQ_IMAGE` / `QDRANT_IMAGE` 指向本机已有镜像
-（Phase 6 验证即为 mysql:8.0 等本机镜像，默认仍锁定 8.4.13 等版本）。
+不会带进容器；`.env` 里只需要维护密码、令牌和模型配置。中间件镜像默认值即实测版本
+（MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2），离线可直接启动；如需换版本，
+通过 `.env` 的 `MYSQL_IMAGE` / `REDIS_IMAGE` / `RABBITMQ_IMAGE` / `QDRANT_IMAGE` 覆盖即可。
 
 ### 2.1 镜像构建说明
 

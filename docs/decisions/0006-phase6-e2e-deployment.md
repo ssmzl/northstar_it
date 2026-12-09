@@ -46,7 +46,7 @@
 
 ## 4. 验证记录
 
-环境：Docker Desktop，栈内 MySQL 8.0.46 / Redis 7.4 / RabbitMQ 4.3.5 / Qdrant v1.20.3；
+环境：Docker Desktop，栈内 MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2；
 Java、Python、前端均为本阶段构建的容器镜像；`.env` 使用真实 `openai_compatible`（DashScope 对话 + SiliconFlow BGE-M3 嵌入），
 `SCORE_THRESHOLD=0.1`。以下结果均为实际执行，未使用演示数据。
 
@@ -112,8 +112,8 @@ Java、Python、前端均为本阶段构建的容器镜像；`.env` 使用真实
 
 ## 5. 已知限制
 
-- 本机 Docker Hub 不可达，中间件镜像使用本机已有版本（MySQL 8.0.46 等）；`docker-compose.yml` 默认仍锁定
-  8.4.13 等版本，网络恢复后需要用默认镜像再跑一次 Flyway 与回归。
+- 中间件镜像使用本机实测版本（MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ 4.3.5 / Qdrant v1.20.2）；
+  `docker-compose.yml` 默认值已与之一致（2026-12-09），无需再借助镜像覆盖变量。
 - 首次构建 Java 镜像需要下载 Maven 依赖；不配置 `MAVEN_MIRROR_URL` 时耗时取决于网络。
 - Nginx 在启动时解析 `backend-java` 地址，后端容器重建换 IP 后需重启 Nginx（`docker compose restart frontend`）。
 - 前端仍无自动化测试，浏览器验证为人工 + 浏览器代理执行。
