@@ -1,0 +1,5 @@
+services:
+  agent-python:
+    environment:
+      # 临时把检索阈值提高到 0.99，用于验证“检索无结果”的降级路径
+      SCORE_THRESHOLD: "0.99"

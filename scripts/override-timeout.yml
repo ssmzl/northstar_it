@@ -1,0 +1,6 @@
+services:
+  agent-python:
+    environment:
+      # 临时把模型地址指向不可达地址并缩短超时，用于验证模型超时 / 不可用路径
+      LLM_BASE_URL: "http://10.255.255.1:81/v1"
+      LLM_TIMEOUT_SECONDS: "3"
