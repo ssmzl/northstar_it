@@ -132,6 +132,34 @@ class AiChatStreamServiceImplTest {
     }
 
     @Test
+    void doneContentOverridesStreamedDeltasWhenAnswerReplaced() throws Exception {
+        stubUserMessage();
+        when(agentRunService.startRun(anyString(), anyString(), anyLong(), anyString(), anyLong(), anyMap()))
+                .thenReturn(RUN_NO);
+        ChatStreamHandle handle = mock(ChatStreamHandle.class);
+        when(handle.await(any(Duration.class))).thenReturn(true);
+        when(pythonClient.streamChat(any(PythonChatRequest.class), any()))
+                .thenAnswer(invocation -> {
+                    Consumer<SseLine> consumer = invocation.getArgument(1);
+                    consumer.accept(new SseLine("message", "{\"delta\":\"根据\"}"));
+                    consumer.accept(new SseLine("done", "{\"modelName\":\"mock\",\"degraded\":true,"
+                            + "\"content\":\"根据指南（降级替换）\"}"));
+                    return handle;
+                });
+        when(messageWriter.appendAssistantMessage(eq(CONVERSATION_ID), anyString(), anyString(), anyString(),
+                any(), any(), any(), anyString())).thenReturn(assistantMessage(103L));
+        RecordingSink sink = new RecordingSink();
+
+        service.process(conversation(), "VPN 连不上", null, user, TRACE_ID, sink, context());
+
+        assertThat(sink.events).containsExactly("message", "done");
+        ArgumentCaptor<String> contentCaptor = ArgumentCaptor.forClass(String.class);
+        verify(messageWriter).appendAssistantMessage(eq(CONVERSATION_ID), contentCaptor.capture(),
+                anyString(), eq("mock"), isNull(), isNull(), anyLong(), eq(TRACE_ID));
+        assertThat(contentCaptor.getValue()).isEqualTo("根据指南（降级替换）");
+    }
+
+    @Test
     void upstreamErrorSendsErrorThenDoneWithoutSavingAssistantMessage() throws Exception {
         stubUserMessage();
         when(agentRunService.startRun(anyString(), anyString(), anyLong(), anyString(), anyLong(), anyMap()))

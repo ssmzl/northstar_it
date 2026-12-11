@@ -436,8 +436,12 @@ public class AiChatStreamServiceImpl implements AiChatStreamService {
                     completionTokens = usage.path("completion").asInt();
                 }
             }
-            if (answer.length() == 0 && root.path("content").isTextual()) {
-                answer.append(root.path("content").asText());
+            // Python 在 done 中携带最终完整回答；模型中途失败被降级替换时，
+            // 以终态内容覆盖已转发的增量，保证落库内容与最终回答一致
+            String finalContent = root.path("content").isTextual() ? root.path("content").asText() : "";
+            if (!finalContent.isEmpty()) {
+                answer.setLength(0);
+                answer.append(finalContent);
             }
             JsonNode citationsNode = root.path("citations");
             if (citations.isEmpty() && citationsNode.isArray()) {

@@ -24,6 +24,25 @@ class FakeRunner:
             raise self.error
         return self.outcome
 
+    async def stream_chat(self, payload: Any, *, timeout_seconds: float | None = None):
+        self.payloads.append(payload)
+        if self.error is not None:
+            raise self.error
+        content = self.outcome.content
+        for index in range(0, len(content), 16):
+            yield "message", {"delta": content[index : index + 16]}
+        citations = [item.model_dump(by_alias=True) for item in self.outcome.citations]
+        for citation in citations:
+            yield "citation", citation
+        yield "done", {
+            "assistantMessageId": None,
+            "runNo": payload.run_no,
+            "degraded": self.outcome.degraded,
+            "modelName": self.outcome.model_name,
+            "content": content,
+            "citations": citations,
+        }
+
     async def run_triage(self, payload: Any, *, timeout_seconds: float | None = None) -> Any:  # pragma: no cover
         raise AssertionError("对话接口不应调用分诊")
 
@@ -201,10 +220,10 @@ def test_stream_emits_message_then_citations_then_done(runner: FakeRunner) -> No
     assert all(name in ("message", "citation", "done") for name in names)
 
     deltas = [data["delta"] for name, data in events if name == "message"]
+    # 增量逐段下发，前端顺序拼接后与完整回答一致
+    assert len(deltas) > 1
     assert "".join(deltas) == runner.outcome.content
-    # 切片粒度固定为 12–24 个字符，末片允许更短
-    assert all(12 <= len(delta) <= 24 for delta in deltas[:-1])
-    assert 1 <= len(deltas[-1]) <= 24
+    assert all(1 <= len(delta) <= 16 for delta in deltas)
 
     citation = next(data for name, data in events if name == "citation")
     assert citation == {

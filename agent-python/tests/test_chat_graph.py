@@ -4,6 +4,7 @@ import asyncio
 import time
 from typing import Any
 
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage
 
 from app.core.config import Settings
@@ -388,6 +389,49 @@ def test_model_can_plan_one_extra_whitelist_tool() -> None:
         "get_ticket_history",
         "search_knowledge",
     }
+
+
+def _collect_stream(
+    runner: WorkflowRunner, payload: ChatRequest
+) -> list[tuple[str, dict[str, Any]]]:
+    async def collect() -> list[tuple[str, dict[str, Any]]]:
+        return [item async for item in runner.stream_chat(payload)]
+
+    return asyncio.run(collect())
+
+
+def test_stream_chat_forwards_model_tokens_incrementally() -> None:
+    model = FakeListChatModel(responses=["请先确认本机网络，再更新 VPN 证书。"])
+    runner = _runner(model=model)
+
+    events = _collect_stream(runner, _payload())
+
+    deltas = [data["delta"] for name, data in events if name == "message"]
+    assert len(deltas) > 1
+    assert "".join(deltas) == "请先确认本机网络，再更新 VPN 证书。"
+    names = [name for name, _ in events]
+    assert names[-1] == "done"
+    citation_index = names.index("citation")
+    assert set(names[:citation_index]) == {"message"}
+    assert events[citation_index][1]["documentId"] == 21
+    done = events[-1][1]
+    assert done["content"] == "请先确认本机网络，再更新 VPN 证书。"
+    assert done["degraded"] is False
+    assert done["modelName"]
+
+
+def test_stream_chat_chunks_template_answer_when_model_missing() -> None:
+    runner = _runner()
+
+    events = _collect_stream(runner, _payload())
+
+    expected = asyncio.run(runner.run_chat(_payload())).content
+    deltas = [data["delta"] for name, data in events if name == "message"]
+    assert len(deltas) > 1
+    assert "".join(deltas) == expected
+    done = events[-1][1]
+    assert done["content"] == expected
+    assert done["citations"][0]["documentId"] == 21
 
 
 def test_model_cannot_call_tool_outside_whitelist() -> None:

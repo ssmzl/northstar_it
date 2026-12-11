@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
@@ -16,9 +17,11 @@ from app.core.config import Settings, get_settings
 from app.graph.it_chat import build_chat_graph
 from app.graph.it_triage import build_triage_graph
 from app.graph.nodes import (
+    NODE_ANSWER,
     STATUS_SUCCESS,
     ChatGraphNodes,
     TriageGraphNodes,
+    _message_text,
 )
 from app.graph.state import ChatState, TriageState, initial_token_usage
 from app.schemas.agent import (
@@ -48,6 +51,11 @@ logger = logging.getLogger(__name__)
 
 TRIAGE_TIMEOUT_SECONDS = 60.0
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+STREAM_EVENT_MESSAGE = "message"
+STREAM_EVENT_CITATION = "citation"
+STREAM_EVENT_DONE = "done"
+STREAM_DELTA_SIZE = 16
 
 CHAT_TIMEOUT_MESSAGE = (
     "抱歉，本次回答处理时间过长已中断。请缩小问题范围后重试，"
@@ -157,6 +165,67 @@ class WorkflowRunner:
             status=str(final_state.get("status") or STATUS_SUCCESS),
             degraded_reason=final_state.get("degraded_reason"),
         )
+
+    async def stream_chat(
+        self, payload: ChatRequest, *, timeout_seconds: float | None = None
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """逐 token 输出回答增量，结束后补发引用与终态事件。
+
+        事件顺序与同步接口一致：message* → citation* → done；
+        模板/降级回答没有模型 token 流，按固定长度切分最终回答后补发。
+        """
+        started = time.perf_counter()
+        timeout = _positive(timeout_seconds, self._settings.workflow_timeout_seconds)
+        initial = _build_chat_state(payload, self.model_name)
+        streamed: list[str] = []
+        final_state: dict[str, Any] | None = None
+        try:
+            async with asyncio.timeout(timeout):
+                async for mode, chunk in self._chat_graph.astream(
+                    initial, stream_mode=["messages", "values"]
+                ):
+                    if mode == "messages":
+                        message, metadata = chunk
+                        # 只转发回答节点的模型 token，工具规划等节点的输出不进对话
+                        if (
+                            not isinstance(metadata, dict)
+                            or metadata.get("langgraph_node") != NODE_ANSWER
+                        ):
+                            continue
+                        delta = _message_text(message)
+                        if delta:
+                            streamed.append(delta)
+                            yield STREAM_EVENT_MESSAGE, {"delta": delta}
+                    elif isinstance(chunk, dict):
+                        final_state = chunk
+        except TimeoutError:
+            logger.warning("对话流式工作流整体超时 timeoutSeconds=%s", timeout)
+            raise
+
+        if final_state is None:
+            raise RuntimeError("对话工作流未返回最终状态")
+
+        answer = str(final_state.get("answer") or "")
+        if not streamed:
+            for delta in _split_deltas(answer):
+                yield STREAM_EVENT_MESSAGE, {"delta": delta}
+
+        citations = [
+            item.model_dump(by_alias=True) for item in (final_state.get("citations") or [])
+        ]
+        for citation in citations:
+            yield STREAM_EVENT_CITATION, citation
+
+        yield STREAM_EVENT_DONE, {
+            "assistantMessageId": None,
+            "runNo": payload.run_no,
+            "degraded": bool(final_state.get("degraded")),
+            "modelName": str(final_state.get("model_name") or self.model_name),
+            # 完整回答供上层以终态覆盖已接收的增量（模型中途失败时会替换为降级答案）
+            "content": answer,
+            "tokenUsage": _token_usage(final_state.get("token_usage")).model_dump(),
+            "citations": citations,
+        }
 
     async def run_triage(
         self, payload: TriageRequest, *, timeout_seconds: float | None = None
@@ -477,6 +546,14 @@ def _token_usage(raw: Any) -> TokenUsage:
 
 def _latency_ms(started: float) -> int:
     return int(round((time.perf_counter() - started) * 1000))
+
+
+def _split_deltas(text: str, size: int = STREAM_DELTA_SIZE) -> list[str]:
+    """无模型 token 流时按固定长度切分最终回答，保持前端一致的增量协议。"""
+    content = text or ""
+    if not content:
+        return []
+    return [content[index : index + size] for index in range(0, len(content), size)]
 
 
 def _positive(value: float | None, default: float) -> float:

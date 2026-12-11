@@ -902,6 +902,8 @@ Triage 响应：
 | `done` | `{ "assistantMessageId": null, "runNo": "RUN-...", "degraded": false }` | 结束；Python 侧 `assistantMessageId` 恒为 `null`，由 Java 转发时替换为真实消息 ID |
 | `error` | `{ "code": 50301, "message": "AI 服务暂时不可用，请稍后重试" }` | 执行失败，随后必然紧跟 `done` |
 
+`message` 事件在模型生成过程中逐 token 下发（LangGraph `stream_mode=messages`）；模板回答或降级回答没有 token 流时，按 16 字符切分最终回答后补发，事件顺序不变。
+
 Python 的 `done` 事件还可能携带 `modelName`、`tokenUsage {prompt, completion}`、`content` 与 `citations` 等可选字段，Java 端按需解析并忽略缺失字段。
 
 ## 14. 异步事件
@@ -963,6 +965,7 @@ Python 的 `done` 事件还可能携带 `modelName`、`tokenUsage {prompt, compl
 实现细节（与上文事件表一致，仅补充字段）：
 
 - Java 原样转发 Python 的 `message` / `citation`；收到 Python `done` 后落库 assistant 消息，再发送带真实 `assistantMessageId` 的 `done`（同时带 `runNo` 与 `degraded`）。
+- Python `done` 携带最终完整回答 `content` 时，Java 以终态内容覆盖已转发的增量后落库：模型中途失败被降级替换时，避免把半截回答写入数据库。
 - 失败路径的 `done` 中 `assistantMessageId` 为 `null`，且不写入 assistant 消息；`runNo` 对应的运行记录置 `FAILED`。
 - 客户端断开时不会补发 `error`，仅取消上游调用并把运行标记为取消原因，避免向已断开的连接写事件。
 - 限流（42901）、越权（40302）等在建立流之前同步返回 JSON 错误，不会先开流再报错。
