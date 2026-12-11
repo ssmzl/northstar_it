@@ -89,6 +89,11 @@ npm run dev
 # http://localhost:5173 ，/api 由 Vite 代理到 http://localhost:8080
 ```
 
+前端 Element Plus 为按需引入：模版里直接写 `<el-xxx>` 即可，`unplugin-vue-components` 会把组件与样式注入到该页面
+（`src/components.d.ts` 由插件生成，随源码提交）；项目自有组件仍保持显式 `import`。
+`ElMessage` / `ElMessageBox` / `ElLoading` 这类非模版用法继续显式导入，其样式已在 `main.ts` 引入，
+新增同类 API 时需补一行 `element-plus/theme-chalk/el-*.css`，否则样式缺失但不报错。
+
 注意：本机 3306 已被本地 MySQL 9.5 占用，因此 Compose 的 MySQL 宿主端口默认映射为 **3307**（容器内仍是 3306）。
 `SPRING_DATASOURCE_URL` 默认也指向 `localhost:3307`，无需额外修改。
 

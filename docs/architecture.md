@@ -99,7 +99,7 @@ flowchart LR
 | Python | Qdrant Client / httpx | 与 Qdrant 服务版本匹配 |
 | 前端 | Vue | 3.5.x + TypeScript |
 | 前端 | 构建 | Vite 7.x |
-| 前端 | UI | Element Plus 2.x |
+| 前端 | UI | Element Plus 2.x（`unplugin-vue-components` 按需引入，组件与样式随路由 chunk 加载） |
 | 前端 | 图表 | ECharts 6.x |
 | 前端 | 状态/路由/请求 | Pinia 3.x / Vue Router 4.x / Axios 1.x |
 | 部署 | Docker Compose | 单机 |

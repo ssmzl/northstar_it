@@ -97,3 +97,5 @@ Java（`backend-java`）：
 
 > 上述第 1、2 项已在 Phase 6 完成并在真实容器中回归，见
 > [0006-phase6-e2e-deployment.md](0006-phase6-e2e-deployment.md)。
+> 第 3 项中的 Element Plus 按需引入与首屏拆包已于 2026-12-11 落地，实测数据与回归范围见
+> [../verification.md](../verification.md) §3.3。

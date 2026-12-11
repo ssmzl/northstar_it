@@ -126,6 +126,33 @@
 
 上述补齐项的容器端到端回归见第 2.5 节。
 
+### 3.3 前端按需引入与首屏拆包（2026-12-11 后续优化）
+
+Element Plus 由全量引入改为按需引入，同时去掉图标库的全量注册（`@element-plus/icons-vue` 全量注册约 167 kB）。
+改动集中在 `frontend/vite.config.ts`、`frontend/src/main.ts`、`frontend/src/App.vue`、`frontend/src/components.d.ts`。
+
+| 项目 | 实现 |
+| --- | --- |
+| 图标 | 删除 `main.ts` 中的全量注册循环；模板用到的图标在各页面显式导入（已逐文件校验，无依赖全局注册的用法） |
+| 组件 | `unplugin-vue-components` + `ElementPlusResolver`，组件按使用位置注入到对应页面，随路由 chunk 加载；`dirs: []` 保证项目自有组件仍显式 import |
+| 样式 | 去掉 `element-plus/dist/index.css`，改为 `theme-chalk/base.css` + 组件样式由 resolver 注入；`ElMessage` / `ElMessageBox` / `ElLoading` 属非模板用法，样式在 `main.ts` 显式引入 |
+| 指令与语言包 | `v-loading` 显式 `app.directive('loading', ElLoading.directive)`；`app.use(ElementPlus, { locale })` 改为 `<el-config-provider :locale="zhCn">` |
+
+首屏体积（生产构建，`/` 路由的静态依赖闭包：入口 + Layout + 工作台 + 其共享组件 chunk）：
+
+| 指标 | 改造前 | 改造后 |
+| --- | --- | --- |
+| 入口 JS | 1238.3 kB / 401.7 kB gzip | 266.4 kB / 99.9 kB gzip |
+| 入口 CSS | 355.8 kB / 47.4 kB gzip | 18.7 kB / 4.1 kB gzip |
+| 首屏合计 | 1615.7 kB / 458.6 kB gzip | 602.8 kB / 222.0 kB gzip |
+
+验证方式与结果：
+
+- `npm run type-check` 与 `npm run build` 均通过；构建仍可能出现 >500 KB 提示，来自 `AnalyticsView` 的 ECharts chunk（约 558 kB，仅访问 `/analytics` 时加载）。
+- 浏览器回归（真实登录 `admin`）覆盖：工作台指标卡与最近工单表格、工单列表（12 列表格、分页「共 35 条」、日期范围面板中文）、创建工单对话框、知识库分类树与上传控件、组织与权限用户表与编辑弹窗、工单详情时间线与评论/附件区；控制台无 `Failed to resolve component`、CSS 加载失败与 Vue 运行时异常。
+- 主题色校验：`theme-chalk/base.css` 的 `:root` 变量块只在入口 CSS 出现一次，路由 CSS 中没有 Element Plus 默认主色，`main.css` 的品牌绿覆盖不会被后加载的样式顶掉。
+- 未覆盖：`/analytics`、`/assistant`、`/agent` 三页本次未重新点测（改动只影响外层组件与样式注入方式）。
+
 ## 4. Phase 4：Python RAG 与 Agent（2026-12-07）
 
 真实容器（MySQL / Redis / RabbitMQ / Qdrant）下启动 Java 与 Python 后实际验证：
@@ -179,6 +206,6 @@ Phase 3 已实际验证（本机 Docker：MySQL 8.0.46 / Redis 7.4.12 / RabbitMQ
 - 死信重放会按原始报文重新投递；若报文本身不可处理会再次进入死信（已覆盖），运维上应先修复根因再重放。
 - SLA 扫描、自动确认与自动归档用加速调度验证过逻辑，未按生产默认间隔做长时间等待验证。
 - 回归在开发库累积了测试工单、附件与死信记录；演示环境应使用独立数据库并在演示前重置。
-- Element Plus 仍为全量引入，首屏包体偏大（构建出现 >500 KB chunk 提示），后续评估按需引入与首屏拆包。
+- 前端已完成 Element Plus 按需引入与首屏拆包（见第 3.3 节）：不再有 `element-plus/dist/index.css` 兜底，新增非模板用法（如 `ElNotification`）时需在 `main.ts` 补对应的 `theme-chalk/el-*.css`，否则样式缺失但不报错。
 - 移动端仅做响应式适配，未做真机验证。
 - 未引入 Spotless / ArchUnit（ADR-0002 P7 选择 Phase 3 视情况再定）。

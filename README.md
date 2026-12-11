@@ -25,7 +25,7 @@ Vue 3 业务页面，以及三端容器化与端到端回归。当前可通过 D
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.22、Element Plus 2.14（全量引入）、ECharts 6.1（按需注册） |
+| 前端 | Vue 3.5、TypeScript 5.9、Vite 7.3、Vue Router 4.6、Pinia 3.0、Axios 1.22、Element Plus 2.14（unplugin-vue-components 按需引入）、ECharts 6.1（按需注册） |
 | Java 后端 | JDK 17、Spring Boot 3.5.16、Spring Security、JJWT 0.12、MyBatis-Plus 3.5.19、MySQL 8.0、Redis 7.4、RabbitMQ 4.3、Flyway |
 | Python Agent | Python 3.12、FastAPI、pydantic-settings、LangGraph、langchain-core、langchain-openai、qdrant-client、pypdf、python-docx |
 | 部署 | Docker Compose：MySQL / Redis / RabbitMQ / Qdrant + Java / Python / 前端六个服务一键启动 |
@@ -95,5 +95,5 @@ docker compose ps
 
 ## 下一步
 
-1. 评估 Element Plus 按需引入与首屏拆包；补关键交互的前端自动化测试（Vitest / Playwright）。
+1. 补关键交互的前端自动化测试（Vitest / Playwright）。
 2. 在演示环境重置数据后录制完整演示流程（员工提单 → 工程师处理 → AI 辅助 → 分析导出）。
