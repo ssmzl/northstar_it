@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { ArrowLeft, Download, Upload } from '@element-plus/icons-vue'
 
 import EnumTag from '@/components/common/EnumTag.vue'
+import MarkdownText from '@/components/common/MarkdownText.vue'
 import { errorMessageOf, isApiError } from '@/api/error'
 import { saveBlob } from '@/api/http'
 import {
@@ -1165,11 +1166,13 @@ onBeforeUnmount(clearAiPolling)
                     <span>问题分类</span>
                     <b>{{ suggestionField(item, 'issueCategory') || '—' }}</b>
                   </div>
-                  <p v-if="suggestionField(item, 'reason')" class="reason">
-                    {{ suggestionField(item, 'reason') }}
-                  </p>
+                  <MarkdownText
+                    v-if="suggestionField(item, 'reason')"
+                    class="reason"
+                    :content="suggestionField(item, 'reason')"
+                  />
                 </div>
-                <p v-else class="reason">{{ diagnosisText(item) }}</p>
+                <MarkdownText v-else class="reason" :content="diagnosisText(item)" />
 
                 <footer class="suggestion-foot">
                   <span class="time">{{ formatDateTime(item.createdAt) }}</span>
@@ -1749,7 +1752,6 @@ onBeforeUnmount(clearAiPolling)
   color: var(--ink);
   font-size: 12px;
   line-height: 1.7;
-  white-space: pre-wrap;
   word-break: break-word;
 }
 

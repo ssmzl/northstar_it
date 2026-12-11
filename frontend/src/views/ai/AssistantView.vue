@@ -4,6 +4,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Plus } from '@element-plus/icons-vue'
 
+import MarkdownText from '@/components/common/MarkdownText.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import {
   createConversation,
@@ -273,11 +274,17 @@ function formatScore(score: number): string {
 function toChatMessage(item: AiMessageVO): ChatMessage {
   return {
     ...item,
+    role: normalizeRole(item.role),
     localStatus: 'idle',
     localCitations: parseCitations(item.citations),
     localError: '',
     degraded: false,
   }
+}
+
+/** 后端 role 序列化为枚举名（USER / ASSISTANT），前端统一按小写分支渲染 */
+function normalizeRole(raw: string): 'user' | 'assistant' {
+  return String(raw).toLowerCase() === 'user' ? 'user' : 'assistant'
 }
 
 function createLocalMessage(role: 'user' | 'assistant', content: string): ChatMessage {
@@ -800,8 +807,12 @@ onBeforeRouteLeave(() => {
             >
               <span class="msg-avatar">{{ msg.role === 'user' ? '我' : 'AI' }}</span>
               <div class="msg-main">
-                <div class="msg-bubble">
-                  <template v-if="msg.content">{{ msg.content }}</template>
+                <div class="msg-bubble" :class="{ 'is-markdown': msg.role === 'assistant' && msg.content }">
+                  <MarkdownText
+                    v-if="msg.role === 'assistant' && msg.content"
+                    :content="msg.content"
+                  />
+                  <template v-else-if="msg.content">{{ msg.content }}</template>
                   <span
                     v-else-if="msg.localStatus === 'pending' || msg.localStatus === 'streaming'"
                     class="msg-typing"
@@ -1213,6 +1224,11 @@ onBeforeRouteLeave(() => {
   line-height: 1.72;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* Markdown 由块级元素承载排版，不能再保留 pre-wrap 的原始换行 */
+.msg-bubble.is-markdown {
+  white-space: normal;
 }
 
 .msg.is-user .msg-bubble {
