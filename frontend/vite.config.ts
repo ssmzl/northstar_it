@@ -1,6 +1,8 @@
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
+import Components from 'unplugin-vue-components/vite'
 import { defineConfig, loadEnv } from 'vite'
 
 // .env 统一放在仓库根目录，与 Compose / Java / Python 共用同一份端口配置
@@ -11,7 +13,17 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir,
-    plugins: [vue()],
+    plugins: [
+      vue(),
+      // Element Plus 按需引入：组件与组件样式注入到使用它的页面组件中，
+      // 从而随路由 chunk 一起加载。项目自有组件仍保持显式 import。
+      Components({
+        dirs: [],
+        directives: false,
+        dts: 'src/components.d.ts',
+        resolvers: [ElementPlusResolver({ importStyle: 'css' })],
+      }),
+    ],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
