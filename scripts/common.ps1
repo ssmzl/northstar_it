@@ -1,4 +1,4 @@
-﻿# Northstar E2E 公用函数（仅本地验证使用，不属于仓库交付物）
+﻿# Northstar E2E 公用函数（仅本地验证使用，使用说明见 scripts/README.md）
 $ErrorActionPreference = 'Stop'
 
 $script:JavaBase = 'http://localhost:8080/api/v1'
